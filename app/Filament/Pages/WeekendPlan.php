@@ -59,7 +59,7 @@ class WeekendPlan extends Page
 
     private function load(): void
     {
-        $this->picks = []; $this->versions = []; $this->keys = [];
+        $this->picks = []; $this->versions = []; $this->keys = []; $this->why = [];
         foreach ($this->events() as $e) {
             $c = TeamSlots::current($e);
             $need = TeamSlots::for($e);
@@ -93,6 +93,7 @@ class WeekendPlan extends Page
             foreach ($team['people'] as $seat => $person) if (array_key_exists($seat, $this->picks[$id]['people']) && $this->picks[$id]['people'][$seat] !== 'none') $this->picks[$id]['people'][$seat] = $person;
             foreach ($team['costumes'] as $seat => $c) if (array_key_exists($seat, $this->picks[$id]['costumes'])) $this->picks[$id]['costumes'][$seat] = $c;
             $this->picks[$id]['driver'] = $team['driver'] ?? null;
+            $this->why[$id] = $team['why'] ?? [];
         }
         Notification::make()->success()->title('Sugerencia lista')->body('Revisa y cambia lo que quieras. Nada se guarda hasta que toques «Guardar».')->send();
     }
@@ -133,6 +134,9 @@ class WeekendPlan extends Page
     public const ADDABLE = ['host' => 'Recreador/a', 'entertainer' => 'Animador/a', 'face_painter' => 'Pintacaritas', 'performer' => 'Personaje / intérprete', 'dj' => 'DJ'];
 
     public array $addSkill = [];
+
+    /** «Por qué» of the last suggestion, per party and seat (owner 2026-12-01). */
+    #[Locked] public array $why = [];
 
     public function addSeat(int $eventId): void
     {

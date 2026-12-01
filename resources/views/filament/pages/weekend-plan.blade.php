@@ -32,6 +32,7 @@
                             @include('filament.pages.partials.staff-picker', ['model' => "picks.{$p['id']}.people.{$s['key']}", 'options' => $s['options'], 'label' => $s['label'],
                                 'extra' => ['none' => 'Nadie (va sin '.mb_strtolower(preg_replace('/\s*\d+$/', '', $s['label'])).')']])
                             @if ($s['status'])<span class="wtp-ans {{ $s['status'][0] }}">{{ $s['status'][1] }}@if ($s['status'][0] === 'bad') <button type="button" class="wtp-rep" wire:click="replace({{ $p['id'] }}, '{{ $s['key'] }}')">Reemplazar</button>@endif</span>@endif
+                            @if (($w = $why[$p['id']][$s['key']] ?? null) && ($picks[$p['id']]['people'][$s['key']] ?? null))<span class="wtp-why">{{ $w }}</span>@endif
                             @if ($s['added'] ?? false)<button type="button" class="wtp-rep" wire:click="removeSeat({{ $p['id'] }}, '{{ $s['key'] }}')">Quitar puesto</button>@endif
                         </div>
                     @endforeach
@@ -42,6 +43,7 @@
                                 @foreach ($c['units'] as $id => $name)<option value="{{ $id }}">{{ $name }}</option>@endforeach
                             </select>
                             @include('filament.pages.partials.staff-picker', ['model' => "picks.{$p['id']}.costumes.{$c['key']}.wearer_id", 'options' => $c['wearers'], 'placeholder' => 'Quién lo usa…', 'label' => 'Quién usa '.$c['label']])
+                            @if (($w = $why[$p['id']][$c['key']] ?? null) && ($picks[$p['id']]['costumes'][$c['key']]['wearer_id'] ?? null))<span class="wtp-why">{{ $w }}</span>@endif
                             @if ($c['status'])<span class="wtp-ans {{ $c['status'][0] }}">{{ $c['status'][1] }}@if ($c['status'][0] === 'bad') <button type="button" class="wtp-rep" wire:click="replace({{ $p['id'] }}, '{{ $c['key'] }}', true)">Reemplazar</button>@endif</span>@endif
                         </div>
                     @endforeach

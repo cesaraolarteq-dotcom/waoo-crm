@@ -396,4 +396,42 @@ class WeekendPlanTest extends TestCase
         $this->assertSame(['Animador/a 1', 'Recreador/a 1', 'Recreador/a 2'], array_column($need['people'], 'label'));
         $this->assertCount(2, $need['costumes']);
     }
+
+    public function test_the_suggestion_learns_who_usually_wears_each_character(): void
+    {
+        // Ana wore Elsa in three past parties; Nicole never did. Both can wear it.
+        $ana = Resource::where('code', 'ANA-RODRIGUEZ')->value('id');
+        $this->elsa->forceFill(['costume_style' => 'wig'])->save();
+        foreach (['2026-10-03', '2026-10-10', '2026-10-17'] as $day) {
+            $old = $this->party($day.' 14:00', elsa: true);
+            EventTeamPlan::create(['event_id' => $old->id, 'version' => 1, 'slots' => [], 'costumes' => [['key' => 'c1', 'character_id' => $this->elsa->id, 'unit_id' => null, 'wearer_id' => $ana]],
+                'reservation_ids' => [], 'payload_sha256' => str_repeat('a', 64), 'assigned_by' => $this->owner->id]);
+        }
+        $e = $this->party('2026-11-07 14:00', elsa: true);
+        $s = app(SuggestWeekendTeams::class)->execute([$e])[$e->id];
+        $this->assertSame($ana, array_values($s['costumes'])[0]['wearer_id']);
+        $this->assertStringContainsStringIgnoringCase('ha sido Elsa 3 veces', array_values(array_intersect_key($s['why'], $s['costumes']))[0]);
+    }
+
+    public function test_a_recreadora_wears_a_head_character_so_the_team_stays_small(): void
+    {
+        $this->elsa->forceFill(['costume_style' => 'head'])->save();
+        $e = $this->party('2026-11-07 14:00', elsa: true); // animador + recreadora + Elsa
+        $s = app(SuggestWeekendTeams::class)->execute([$e])[$e->id];
+        [$ent, $host] = array_keys($s['people']);
+        $this->assertSame($s['people'][$host], array_values($s['costumes'])[0]['wearer_id']);
+        $this->assertCount(2, array_unique([...array_values($s['people']), array_values($s['costumes'])[0]['wearer_id']]));
+        // And it saves.
+        $plan = $this->save($e, $s);
+        $this->assertSame(3, ResourceReservation::where('event_id', $e->id)->count()); // two people + the costume
+    }
+
+    public function test_the_same_group_is_reused_for_a_later_party_that_day(): void
+    {
+        $a = $this->party('2026-11-07 10:00'); $b = $this->party('2026-11-07 15:00');
+        $s = app(SuggestWeekendTeams::class)->execute([$a, $b]);
+        $this->assertEqualsCanonicalizing(array_values($s[$a->id]['people']), array_values($s[$b->id]['people']));
+        $this->assertStringContainsStringIgnoringCase('ya trabaja ese día', implode(' ', $s[$b->id]['why']));
+        Livewire::test(\App\Filament\Pages\WeekendPlan::class)->call('suggest')->assertSee('a trabaja ese día');
+    }
 }

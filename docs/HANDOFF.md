@@ -1,6 +1,19 @@
 ## 2026-11-26 · Codex · Punto 1: revisión de seguridad del #229
 Rama `codex/fix-handoff-1126-security` sobre `claude/import-fixes`. HoneyBook deja reducciones, cambios de servicios y pagos de proyectos sin vínculo para revisión. Google Ads valida gasto y acuses, y WhatsApp conserva la evidencia de entrega y lectura. Ver [pruebas y pendientes en la cola de revisión](CLAUDE-REVIEW-QUEUE.md#entries).
 
+## 2026-12-01 · Claude · claude/team-plan-fixes-1201 (draft PR #252, base = deployed 3338530)
+Owner requests while planning the Dec 4–6 weekend («Planear el fin de semana»):
+- Driver: always a dropdown; team driver is the default «(automático)»; anyone free who drives (outside the team) or a team member who does not usually drive can be picked. Off-team driver is reserved.
+- «Nadie (va sin …)» per seat (Star character alone, optional DJ); party counts as complete. Stored as slot `skipped`.
+- «Esta fiesta no lleva pintacaritas» per party (`events.no_face_paint`) + undo + audit; «Agregar persona» / «Quitar puesto» (`events.extra_team_seats`).
+- A recreadora can also wear the character (one costume each); catalog per-character «host» line (costume, performer, host) no longer adds recreadora seats (owner: team stays 1 animador + 2 recreadoras; wig princess = extra person who only wears it).
+- Costumes on the board use overlap only (gap 0), like saving — the same group carries Rumi from the 3 pm to the 7 pm party.
+- Searchable staff picker (Alpine, `partials/staff-picker`).
+- «Sugerir todo» rewritten: scores availability, learned experience (saved teams, last 12 months, role + character), same-day reuse, recreadora doubling for head/KPOP characters, scarcity of later seats, driver and face painter coverage; shows «Por qué» per pick.
+- Security: Filament 5.10.2 → 5.12.3 (composer audit failing since 2026-11-28).
+Verified: tests/Feature/WeekendPlanTest.php 28/28 locally (static PHP); StaffPay/StaffAnswers/WeekHoustonDst OK. Full CI on PR #252.
+Open: website capacity still counts the per-character host line (conservative overcount).
+
 ## 2026-11-26 · Claude → Codex · Cola nueva (César: «instrucciones bien específicas para Codex»)
 Trabaja sin pedir permiso (AGENTS.md «Autonomy»), ramas `codex/*`, una PR por punto, en este orden. Base: `claude/import-fixes` (PR #229 borrador): es lo que tiene el CRM real hoy y trae el composer.lock bueno (Symfony 7.4.24, webauthn 5.3.17, league/csv 9.29.1). No despliegues, no envíes correos/SMS/WhatsApp, no uses datos reales en pruebas (nombres tipo María González).
 
