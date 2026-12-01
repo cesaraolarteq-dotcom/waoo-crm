@@ -1,41 +1,67 @@
-{{-- Owner 2026-12-01: «Resumen del fin de semana» from the saved teams; printable. --}}
-<div class="wsum">
-    <div class="wsum-head">
-        <div><h2>Resumen del fin de semana</h2><p class="wtp-muted">{{ $range }} · lo que está guardado</p></div>
+{{-- Owner 2026-12-01 (v2): «Resumen del fin de semana» — one card per party, team by person; per day costume routes and staff. Printable. --}}
+<div class="ws2">
+    <div class="ws2-head">
+        <div><h2>Resumen del fin de semana</h2><p>{{ $range }} · lo que está guardado</p></div>
         <button type="button" class="wcal-btn" onclick="window.print()">Imprimir</button>
     </div>
+    @if ($crew)
+        <section class="ws2-crew">
+            <h3>Quién trabaja este fin de semana <span>{{ count($crew) }} personas</span></h3>
+            <div class="ws2-crew-grid">
+                @foreach ($crew as $w)
+                    <div class="ws2-crew-row"><b>{{ $w['who'] }}</b>
+                        <div class="ws2-crew-days">@foreach ($w['days'] as $x)<span>{{ $x['day'] }} · {{ $x['first'] }}@if ($x['count'] > 1) <em>×{{ $x['count'] }}</em>@endif</span>@endforeach</div>
+                        <strong>{{ $w['total'] }} {{ $w['total'] === 1 ? 'fiesta' : 'fiestas' }}</strong></div>
+                @endforeach
+            </div>
+        </section>
+    @endif
     @forelse ($days as $d)
-        <section class="wsum-day">
-            <h3>{{ $d['label'] }} <span class="wtp-muted">· {{ count($d['parties']) }} {{ count($d['parties']) === 1 ? 'fiesta' : 'fiestas' }} · {{ count($d['people']) }} personas</span></h3>
-            <div class="wsum-cols">
-                <div class="wsum-parties">
+        <section class="ws2-day">
+            <header class="ws2-dayhead">
+                <h3>{{ $d['label'] }}</h3>
+                <span>{{ count($d['parties']) }} {{ count($d['parties']) === 1 ? 'fiesta' : 'fiestas' }} · {{ count($d['staff']) }} {{ count($d['staff']) === 1 ? 'persona' : 'personas' }} · {{ count($d['units']) }} {{ count($d['units']) === 1 ? 'traje' : 'trajes' }}</span>
+                @if ($d['ready'])<span class="ws2-ok">Todo listo</span>@endif
+            </header>
+            <div class="ws2-cols">
+                <div class="ws2-parties">
                     @foreach ($d['parties'] as $p)
-                        <article class="wsum-party">
-                            <header><b>{{ $p['time'] }}</b> · {{ $p['title'] }}</header>
-                            @if ($p['place'] !== '')<div class="wtp-muted">{{ $p['place'] }}</div>@endif
-                            <ul>
-                                @foreach ($p['team'] as $t)<li><span>{{ $t['role'] }}</span>{{ $t['who'] }}</li>@endforeach
-                                @foreach ($p['chars'] as $c)<li><span>{{ $c['character'] }}</span>{{ $c['who'] ?? '—' }}@if ($c['unit']) <em>· {{ $c['unit'] }}</em>@endif</li>@endforeach
-                                <li><span>Conductor</span>{{ $p['driver'] ?? '—' }}</li>
-                            </ul>
-                            @if ($p['missing'])<div class="wsum-warn">Falta: {{ implode(', ', $p['missing']) }}</div>@endif
+                        <article @class(['ws2-card', 'has-missing' => $p['missing']])>
+                            <div class="ws2-time">
+                                <b>{{ $p['start_hm'] }}<i>{{ $p['start_ap'] }}</i></b><span>a {{ $p['end'] }}</span>
+                                @if ($p['arrive'])<em>Llegar<br>{{ $p['arrive'] }}</em>@endif
+                            </div>
+                            <div class="ws2-body">
+                                <a class="ws2-client" href="{{ $p['url'] }}">{{ $p['client'] }}</a>
+                                <div class="ws2-pkg">{{ $p['package'] ?: $p['title'] }}@if ($p['characters']) · {{ $p['characters'] }}@endif</div>
+                                @if ($p['address'])<a class="ws2-addr" href="{{ $p['maps'] }}" target="_blank" rel="noopener">{{ $p['address'] }}</a>@endif
+                                <ul class="ws2-team">
+                                    @foreach ($p['people'] as $m)
+                                        <li><span class="ws2-av">{{ $m['initials'] }}</span>
+                                            <div><b>{{ $m['name'] }}</b>
+                                                <div class="ws2-roles">@foreach ($m['roles'] as $r)<span @class(['ws2-role', 'is-char' => $r['character']])>{{ $r['label'] }}@if ($r['unit'])<small>{{ $r['unit'] }}</small>@endif</span>@endforeach</div></div>
+                                            @if ($m['drives'])<span class="ws2-drive" title="Maneja">Maneja</span>@endif
+                                        </li>
+                                    @endforeach
+                                    @if ($p['driver'] === 'Conductor externo')<li><span class="ws2-av">–</span><div><b>Conductor externo</b></div><span class="ws2-drive">Maneja</span></li>@endif
+                                </ul>
+                                @if ($p['missing'])<div class="ws2-missing">Falta: {{ implode(', ', $p['missing']) }}</div>@endif
+                            </div>
                         </article>
                     @endforeach
                 </div>
-                <aside>
-                    <div class="wsum-box">
-                        <h4>Trajes para sacar</h4>
-                        @forelse ($d['costumes'] as $c)
-                            <div class="wsum-row"><input type="checkbox" aria-label="Listo {{ $c['unit'] }}"><div><b>{{ $c['unit'] }}</b><div class="wtp-muted">{{ $c['time'] }} · {{ $c['party'] }}@if ($c['who']) · {{ $c['who'] }}@endif</div></div></div>
+                <aside class="ws2-side">
+                    <div class="ws2-box">
+                        <h4>Trajes del día</h4>
+                        @forelse ($d['units'] as $u)
+                            <label class="ws2-unit"><input type="checkbox">
+                                <div><b>{{ $u['unit'] }}</b>
+                                    <ol>@foreach ($u['stops'] as $s)<li><span>{{ $s['time'] }}</span>{{ $s['who'] }} <small>· {{ $s['client'] }}</small></li>@endforeach</ol>
+                                </div>
+                            </label>
                         @empty
-                            <p class="wtp-muted">Ningún traje elegido todavía.</p>
+                            <p class="ws2-muted">Ningún traje elegido.</p>
                         @endforelse
-                    </div>
-                    <div class="wsum-box">
-                        <h4>Quién trabaja</h4>
-                        @foreach ($d['people'] as $w)
-                            <div class="wsum-row"><div><b>{{ $w['who'] }}</b> <span class="wtp-muted">· {{ $w['count'] }} {{ $w['count'] === 1 ? 'fiesta' : 'fiestas' }} · desde {{ $w['first'] }}</span></div></div>
-                        @endforeach
                     </div>
                 </aside>
             </div>

@@ -159,42 +159,77 @@ class WeekendPlan extends Page
      */
     public function summary(): array
     {
+        // Owner 2026-12-01 (v2): one clear card per party — time, arrival, client, package, address; the team by PERSON
+        // (all they do: role, character + costume, drives); what is missing. Per day: each costume's route and who works.
         $days = []; $tz = 'America/Chicago';
         $names = Resource::whereIn('kind', ['staff', 'costume'])->pluck('name', 'id');
+        $t = fn ($x) => CarbonImmutable::instance($x)->setTimezone($tz)->locale('es')->translatedFormat('g:i a');
+        $initials = function (string $n) { $p = preg_split('/\s+/u', trim($n)); return mb_strtoupper(mb_substr($p[0] ?? '', 0, 1).mb_substr($p[1] ?? '', 0, 1)); };
         foreach ($this->events() as $e) {
             $plan = \App\Models\EventTeamPlan::where('event_id', $e->id)->first();
-            $start = $e->starts_at->setTimezone($tz); $end = $e->ends_at->setTimezone($tz);
-            $key = $start->toDateString();
+            $start = $e->starts_at->setTimezone($tz); $key = $start->toDateString();
             $days[$key]['label'] ??= ucfirst($start->locale('es')->translatedFormat('l j \d\e F'));
-            $team = []; $chars = []; $missing = [];
+            $days[$key]['short'] ??= ucfirst($start->locale('es')->translatedFormat('D j'));
+            $people = []; $missing = []; $costumes = [];
+            $add = function (?int $id, string $role, ?string $unit = null, bool $character = false) use (&$people, $names, $initials) {
+                if (! $id) return; $n = $names[$id] ?? '—';
+                $people[$id] ??= ['name' => $n, 'initials' => $initials($n), 'roles' => [], 'drives' => false];
+                $people[$id]['roles'][] = ['label' => $role, 'unit' => $unit, 'character' => $character];
+            };
             foreach ($plan?->slots ?? [] as $slot) {
-                $label = preg_replace('/\s*\d+$/', '', (string) ($slot['label'] ?? 'Puesto'));
                 if ($slot['skipped'] ?? false) continue;
-                if ($slot['resource_id'] ?? null) $team[] = ['role' => $label, 'who' => $names[$slot['resource_id']] ?? '—'];
-                else $missing[] = $label;
+                $label = preg_replace('/\s*\d+$/', '', (string) ($slot['label'] ?? 'Puesto'));
+                if ($slot['resource_id'] ?? null) $add((int) $slot['resource_id'], $label); else $missing[] = $label;
             }
             foreach ($plan?->costumes ?? [] as $c) {
                 $character = \App\Models\Character::whereKey($c['character_id'] ?? 0)->value('name') ?? 'Personaje';
-                $unit = ($c['unit_id'] ?? null) ? ($names[$c['unit_id']] ?? '—') : null;
-                $who = ($c['wearer_id'] ?? null) ? ($names[$c['wearer_id']] ?? '—') : null;
-                $chars[] = ['character' => $character, 'unit' => $unit, 'who' => $who];
+                $unit = ($c['unit_id'] ?? null) ? ($names[$c['unit_id']] ?? null) : null;
+                $who = ($c['wearer_id'] ?? null) ? (int) $c['wearer_id'] : null;
+                $add($who, $character, $unit, true);
+                $costumes[] = ['character' => $character, 'unit' => $unit, 'who' => $who ? ($names[$who] ?? '—') : null];
                 if (! $unit) $missing[] = 'traje de '.$character;
                 if (! $who) $missing[] = 'quién hace '.$character;
-                if ($unit) $days[$key]['costumes'][] = ['unit' => $unit, 'character' => $character, 'time' => $start->locale('es')->translatedFormat('g:i a'), 'party' => $e->title, 'who' => $who, 'sort' => $start->timestamp];
+                if ($unit) $days[$key]['units'][$unit][] = ['time' => $t($e->starts_at), 'who' => $who ? ($names[$who] ?? '—') : 'sin asignar', 'client' => $e->customer?->name ?? $e->title, 'sort' => $start->timestamp];
             }
-            $driver = $plan?->external_driver ? 'Conductor externo' : (($plan?->driver_resource_id) ? ($names[$plan->driver_resource_id] ?? '—') : null);
-            foreach ([...array_column($team, 'who'), ...array_filter(array_column($chars, 'who'))] as $person) $days[$key]['people'][$person][] = $start->locale('es')->translatedFormat('g:i a');
-            $days[$key]['parties'][] = ['title' => $e->title, 'time' => $start->locale('es')->translatedFormat('g:i a').' – '.$end->locale('es')->translatedFormat('g:i a'),
-                'place' => (string) (\App\Support\ClientAddress::forEvent($e)[0] ?? ''), 'team' => $team, 'chars' => $chars, 'driver' => $driver,
-                'saved' => (bool) $plan, 'missing' => $plan ? array_values(array_unique($missing)) : ['todavía no se guardó el equipo']];
+            $driver = null;
+            if ($plan?->external_driver) $driver = 'Conductor externo';
+            elseif ($id = $plan?->driver_resource_id) { if (isset($people[$id])) $people[$id]['drives'] = true; else { $add((int) $id, 'Conductor'); $people[$id]['drives'] = true; } $driver = $names[$id] ?? null; }
+            elseif ($plan) $missing[] = 'conductor';
+            foreach ($people as $pp) $days[$key]['staff'][$pp['name']][] = $t($e->starts_at);
+            $address = (string) (\App\Support\ClientAddress::forEvent($e)[0] ?? '');
+            $chars = $e->services->flatMap(fn ($sv) => $sv->characters->map(fn ($c) => ($c->quantity > 1 ? $c->quantity.' × ' : '').$c->character_name_snapshot.(filled($c->outfit) ? ' ('.$c->outfit.')' : '')))->implode(', ');
+            $days[$key]['parties'][] = [
+                'start' => $t($e->starts_at), 'start_hm' => $start->format('g:i'), 'start_ap' => $start->format('a') === 'am' ? 'a. m.' : 'p. m.', 'end' => $t($e->ends_at),
+                'arrive' => $e->setup_minutes !== null ? $t($e->starts_at->subMinutes((int) $e->setup_minutes)) : null,
+                'client' => $e->customer?->name ?? $e->title, 'title' => $e->title,
+                'package' => $e->services->map(fn ($sv) => \App\Models\ServiceVariant::whereKey($sv->service_variant_id)->value('name'))->filter()->implode(' + '),
+                'characters' => $chars, 'address' => $address,
+                'maps' => $address !== '' ? 'https://www.google.com/maps/search/?api=1&query='.rawurlencode($address) : null,
+                'people' => array_values($people), 'driver' => $driver,
+                'missing' => $plan ? array_values(array_unique($missing)) : ['todavía no se guardó el equipo'],
+                'url' => \App\Filament\Resources\Events\EventResource::getUrl('view', ['record' => $e])];
         }
         ksort($days);
         foreach ($days as &$d) {
-            $d['costumes'] ??= []; usort($d['costumes'], fn ($a, $b) => $a['sort'] <=> $b['sort']);
-            $d['people'] = collect($d['people'] ?? [])->map(fn ($times, $who) => ['who' => $who, 'count' => count(array_unique($times)), 'first' => $times[0]])->sortBy('who')->values()->all();
+            $d['units'] = collect($d['units'] ?? [])->map(fn ($stops, $unit) => ['unit' => $unit, 'stops' => collect($stops)->sortBy('sort')->values()->all()])
+                ->sortBy(fn ($u) => $u['stops'][0]['sort'])->values()->all();
+            $d['staff'] = collect($d['staff'] ?? [])->map(fn ($times, $who) => ['who' => $who, 'count' => count($times), 'first' => $times[0]])->sortBy('first')->values()->all();
+            $d['ready'] = collect($d['parties'])->every(fn ($p) => $p['missing'] === []);
         }
         unset($d);
         return array_values($days);
+    }
+
+    /** Owner 2026-12-01: who works the whole weekend — per person the days (first start, parties that day) and the total. */
+    public function weekendStaff(array $days): array
+    {
+        $out = [];
+        foreach ($days as $d) foreach ($d['staff'] as $w) {
+            $out[$w['who']]['who'] = $w['who'];
+            $out[$w['who']]['days'][] = ['day' => $d['short'], 'first' => $w['first'], 'count' => $w['count']];
+            $out[$w['who']]['total'] = ($out[$w['who']]['total'] ?? 0) + $w['count'];
+        }
+        return collect($out)->sortBy([['total', 'desc'], ['who', 'asc']])->values()->all();
     }
 
     /** «Por qué» of the last suggestion, per party and seat (owner 2026-12-01). */

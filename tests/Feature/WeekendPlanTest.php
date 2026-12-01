@@ -475,9 +475,10 @@ class WeekendPlanTest extends TestCase
             ->set("picks.{$e->id}.costumes.$c.unit_id", Resource::where('code', 'ELSA-1')->value('id'))
             ->set("picks.{$e->id}.costumes.$c.wearer_id", Resource::where('code', 'ANA-RODRIGUEZ')->value('id'))
             ->call('saveAll');
-        $page->assertSet('showSummary', true)->assertSee('Resumen del fin de semana')->assertSee('Trajes para sacar')->assertSee('Elsa 1')
-            ->assertSee('Ana Rodríguez')->assertSee('Quién trabaja')->assertSee('Imprimir');
-        $page->call('toggleSummary')->assertDontSee('Trajes para sacar')->assertSee('Ver resumen');
+        $page->assertSet('showSummary', true)->assertSee('Resumen del fin de semana')->assertSee('Trajes del día')->assertSee('Elsa · Elsa 1')
+            ->assertSee('Ana Rodríguez')->assertSee('Quién trabaja')->assertSee('Imprimir')->assertSee('1:30 p. m.')->assertSee('María González')
+            ->assertSee('Maneja');
+        $page->call('toggleSummary')->assertDontSee('Trajes del día')->assertSee('Ver resumen');
     }
 
     public function test_the_owner_sees_the_exact_clash_and_can_save_anyway(): void
