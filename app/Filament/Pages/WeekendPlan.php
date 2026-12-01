@@ -99,26 +99,38 @@ class WeekendPlan extends Page
         Notification::make()->success()->title('Sugerencia lista')->body('Revisa y cambia lo que quieras. Nada se guarda hasta que toques «Guardar».')->send();
     }
 
-    public function saveAll(): void
+    /** Owner 2026-12-01: party id => the precise clash the CRM found when saving; the owner may authorize it. */
+    #[Locked] public array $clashes = [];
+
+    public function saveOverride(int $eventId): void { $this->saveAll($eventId); }
+
+    public function saveAll(?int $overrideEventId = null): void
     {
-        $ok = 0; $errors = [];
+        $ok = 0; $errors = []; $failed = []; $this->clashes = [];
         foreach ($this->events() as $e) {
             if (! isset($this->picks[$e->id])) continue;
+            if ($overrideEventId !== null && $e->id !== $overrideEventId) continue;
             try {
                 $pk = $this->picks[$e->id];
                 // The chosen driver may be on the team or not (owner 2026-12-01); the service checks they drive and are free.
                 $driver = $pk['driver'] ?: null;
                 app(AssignEventTeam::class)->execute(Filament::auth()->user(), $e->id, ['expected_plan_version' => $this->versions[$e->id] ?? 0,
-                    'people' => $pk['people'], 'costumes' => $pk['costumes'], 'driver' => $driver], $this->keys[$e->id]);
+                    'people' => $pk['people'], 'costumes' => $pk['costumes'], 'driver' => $driver, ...($overrideEventId === $e->id ? ['override' => true] : [])], $this->keys[$e->id]);
                 $ok++;
             } catch (RecordWriteRejected|ValidationException|AuthorizationException $x) {
-                $errors[] = $e->title.': '.($x instanceof ValidationException ? collect($x->errors())->flatten()->first() : $x->getMessage());
+                $msg = $x instanceof ValidationException ? collect($x->errors())->flatten()->first() : $x->getMessage();
+                $errors[] = $e->title.': '.$msg; $failed[$e->id] = true;
+                // Staff clashes (busy person, tight drive) can be authorized by the owner; other problems must be fixed.
+                if ($x instanceof RecordWriteRejected && preg_match('/ ya tiene |^No cabe el traslado/u', $msg)) $this->clashes[$e->id] = $msg;
             }
         }
+        // A party that did not save keeps what the owner chose (so «Guardar de todas formas» saves exactly that).
+        $keep = array_intersect_key($this->picks, $failed);
         $this->load();
+        foreach ($keep as $id => $pick) if (isset($this->picks[$id])) $this->picks[$id] = $pick;
         if ($errors) Notification::make()->warning()->title($ok.' guardadas · '.count($errors).' con problema')->body(implode("\n", $errors))->persistent()->send();
         else Notification::make()->success()->title('Equipo guardado')->body($ok.' fiestas. Cada persona ya lo ve en su enlace del staff.')->send();
-        if ($ok) $this->showSummary = true; // owner 2026-12-01: after saving, show how everything ended up
+        if ($ok && ! $errors) $this->showSummary = true; // owner 2026-12-01: after saving, show how everything ended up (a clash stays on the board)
     }
 
     /** Audit 2026-11-04: an empty week offers a jump to the next week with a confirmed party. */

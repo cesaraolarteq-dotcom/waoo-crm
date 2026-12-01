@@ -574,3 +574,4 @@ a.wdash-item:focus-visible{outline:0;box-shadow:var(--focus)}
 .dark .wsum-head h2,.dark .wsum-day h3,.dark .wsum-party header,.dark .wsum-party ul,.dark .wsum-box h4,.dark .wsum-row{color:#fff}
 .dark .wsum-row{border-color:rgba(255,255,255,.08)}
 @media print{.fi-sidebar,.fi-topbar,.wtp-head,.wsum-head button,.fi-page-header-main-ctn nav{display:none!important}.wsum-party,.wsum-box{break-inside:avoid;background:#fff!important;color:#000!important}.wsum-cols{grid-template-columns:2fr 1fr}}
+.wtp-clash{border:1px solid #F3B4BC;background:#FDF0F2;color:#8E1B2E;border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.45} .wtp-clash-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px} .dark .wtp-clash{background:rgba(229,72,77,.12);border-color:rgba(229,72,77,.4);color:#FFC9CE}

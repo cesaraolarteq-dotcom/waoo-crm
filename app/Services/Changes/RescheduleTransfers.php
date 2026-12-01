@@ -69,7 +69,7 @@ final class RescheduleTransfers
             $departure = CarbonImmutable::parse($from['end'])->addMinutes($from['breakdown']);
             $arrival = $departure->addMinutes($minutes);
             RecordWriteRejected::unless($arrival->addMinutes(WebsiteCapacity::GAP_MINUTES + $to['setup'])->lessThanOrEqualTo(CarbonImmutable::parse($to['start'])),
-                409, 'No cabe el traslado con montaje, desmontaje y 30 minutos adicionales.');
+                409, self::tightRoute($resourceId, $from, $to, $departure, (int) $minutes));
             RecordWriteRejected::unless(!$arrival->greaterThan($departure) || ! ResourceBlock::where('resource_id', $resourceId)->whereNull('released_at')
                 ->where('starts_at', '<', $arrival)->where('ends_at', '>', $departure)->lockForUpdate()->exists(),
                 409, 'Un bloqueo del recurso impide el traslado entre fiestas.');
@@ -107,6 +107,17 @@ final class RescheduleTransfers
     {
         [$first, $second] = $a['end'] <= $b['start'] ? [$a, $b] : [$b, $a];
         return \App\Services\Scheduling\SameDayTransfer::needed(CarbonImmutable::parse($first['end']), CarbonImmutable::parse($second['start']));
+    }
+
+    /** Owner 2026-12-01: who, from which party to which, and by how much it does not fit. */
+    private static function tightRoute(int $resourceId, array $from, array $to, CarbonImmutable $departure, int $minutes): string
+    {
+        $tz = 'America/Chicago'; $f = fn ($t) => CarbonImmutable::parse($t)->setTimezone($tz)->locale('es')->translatedFormat('g:i a');
+        $who = \App\Models\Resource::whereKey($resourceId)->value('name') ?? 'Alguien';
+        $a = \App\Models\Event::whereKey($from['id'])->value('title') ?? 'la fiesta anterior'; $b = \App\Models\Event::whereKey($to['id'])->value('title') ?? 'la siguiente';
+        $ready = $departure->addMinutes($minutes + WebsiteCapacity::GAP_MINUTES + (int) $to['setup']);
+        return "No cabe el traslado de {$who}: sale de «{$a}» a las ".$f($departure)." (con desmontaje), maneja {$minutes} min, +".WebsiteCapacity::GAP_MINUTES
+            ." min y montaje {$to['setup']} min → estaría lista a las ".$f($ready).", pero «{$b}» empieza a las ".$f($to['start']).'.';
     }
 
     private function edges(array $snapshot): array

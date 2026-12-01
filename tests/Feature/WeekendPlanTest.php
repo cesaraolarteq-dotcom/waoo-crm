@@ -166,7 +166,7 @@ class WeekendPlanTest extends TestCase
         $this->assertSame($cesar, $plan->driver_resource_id); // the only driver on the team
         $this->assertSame(2, ResourceReservation::where('event_id', $a->id)->count());
         try { $this->save($b, ['people' => [array_column(TeamSlots::for($b)['people'], 'key')[0] => $cesar]]); $this->fail('César was booked twice at the same time.'); }
-        catch (\App\Exceptions\RecordWriteRejected $x) { $this->assertStringContainsString('otra fiesta', $x->getMessage()); }
+        catch (\App\Exceptions\RecordWriteRejected $x) { $this->assertStringContainsString('se cruzan', $x->getMessage()); }
         // Re-saving replaces only what the plan reserved, and a stale screen is refused.
         $maybeli = Resource::where('code', 'MAYBELI')->value('id');
         $this->save($a, ['people' => [array_column(TeamSlots::for($a)['people'], 'key')[0] => $maybeli, array_column(TeamSlots::for($a)['people'], 'key')[1] => $nicole]], 1);
@@ -478,5 +478,19 @@ class WeekendPlanTest extends TestCase
         $page->assertSet('showSummary', true)->assertSee('Resumen del fin de semana')->assertSee('Trajes para sacar')->assertSee('Elsa 1')
             ->assertSee('Ana Rodríguez')->assertSee('Quién trabaja')->assertSee('Imprimir');
         $page->call('toggleSummary')->assertDontSee('Trajes para sacar')->assertSee('Ver resumen');
+    }
+
+    public function test_the_owner_sees_the_exact_clash_and_can_save_anyway(): void
+    {
+        // Owner 2026-12-01: «it can block, but it must tell me exactly what clashes and let me authorize it».
+        $a = $this->party('2026-11-07 14:00'); $b = $this->party('2026-11-07 14:30');
+        $cesar = Resource::where('code', 'CESAR')->value('id');
+        [$ea] = array_column(TeamSlots::for($a)['people'], 'key'); [$eb] = array_column(TeamSlots::for($b)['people'], 'key');
+        $this->save($a, ['people' => [$ea => $cesar]]);
+        $page = Livewire::test(\App\Filament\Pages\WeekendPlan::class)->set("picks.{$b->id}.people.$eb", $cesar)->call('saveAll');
+        $page->assertSee('Choque:')->assertSee('César ya tiene «'.$a->title.'»')->assertSee('(se cruzan)')->assertSee('Guardar de todas formas')->assertSet('showSummary', false);
+        $page->call('saveOverride', $b->id)->assertDontSee('Choque:');
+        $this->assertTrue(ResourceReservation::where('event_id', $b->id)->where('resource_id', $cesar)->exists());
+        $this->assertTrue(DB::table('audit_entries')->where('action', 'event.team_assigned')->where('subject_id', $b->id)->get()->contains(fn ($x) => (json_decode($x->after, true)['owner_override'] ?? false) === true));
     }
 }

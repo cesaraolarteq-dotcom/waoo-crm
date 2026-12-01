@@ -31,6 +31,11 @@
                             @if ($p['no_face_paint'])<div class="wtp-note">Sin pintacaritas · <button type="button" class="wtp-rep" wire:click="setNoFacePaint({{ $p['id'] }}, false)">Deshacer</button></div>@endif</div>
                         <span @class(['wtp-chip', 'ok' => $p['missing'] === 0])>{{ $p['missing'] === 0 ? 'Completo' : 'Faltan '.$p['missing'] }}</span>
                     </header>
+                    @if ($clash = $clashes[$p['id']] ?? null)
+                        <div class="wtp-clash" role="alert"><b>Choque:</b> {{ $clash }}
+                            <div class="wtp-clash-actions"><span class="wtp-muted">Cámbialo, o si sabes que sí se puede:</span>
+                                <button type="button" class="wtp-rep" wire:click="saveOverride({{ $p['id'] }})" wire:confirm="Vas a guardar este equipo aunque el CRM ve un choque. ¿Seguro?">Guardar de todas formas</button></div></div>
+                    @endif
                     @foreach ($p['seats'] as $s)
                         <div class="wtp-seat"><span>{{ $s['label'] }}</span>
                             @include('filament.pages.partials.staff-picker', ['model' => "picks.{$p['id']}.people.{$s['key']}", 'options' => $s['options'], 'label' => $s['label'],

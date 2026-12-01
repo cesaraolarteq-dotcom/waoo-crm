@@ -22,8 +22,10 @@ final class AssignEventTeam
     {
         $actor = RecordActor::authorize($actor);
         $d = RecordInput::validate($input, ['expected_plan_version' => 'required|integer|min:0', 'people' => 'present|array|max:50', 'people.*' => ['nullable', 'regex:/^(\d+|none)$/'],
-            'costumes' => 'present|array|max:50', 'costumes.*.unit_id' => 'nullable|integer', 'costumes.*.wearer_id' => 'nullable|integer', 'driver' => 'nullable']);
+            'costumes' => 'present|array|max:50', 'costumes.*.unit_id' => 'nullable|integer', 'costumes.*.wearer_id' => 'nullable|integer', 'driver' => 'nullable', 'override' => 'sometimes|boolean']);
         $scope = "owner:{$actor->id}:event:{$eventId}:team"; $hash = MutationKey::hash($d);
+        // Owner 2026-12-01: the CRM warns precisely, but the owner may authorize a staff clash (busy person, tight drive). Audited.
+        $override = (bool) ($d['override'] ?? false); unset($d['override']);
         // Owner 2026-12-01: a seat can be left empty on purpose («Nadie»), e.g. a Star character who goes without a helper.
         $skipped = array_keys(array_filter($d['people'], fn ($v) => $v === 'none'));
         foreach ($skipped as $k) $d['people'][$k] = null;
@@ -35,7 +37,7 @@ final class AssignEventTeam
         RecordWriteRejected::unless($selectedIds===[] || (filled($hint->address) && $hint->setup_minutes!==null && $hint->breakdown_minutes!==null),409,'Completa dirección, montaje y desmontaje antes de asignar el equipo.');
         $transfers=app(\App\Services\Changes\RescheduleTransfers::class);
         $proof=$transfers->prepare($hint,\Carbon\CarbonImmutable::instance($hint->starts_at)->utc(),$selectedIds);
-        return DB::transaction(function () use ($actor, $eventId, $d, $scope, $hash, $key, $transfers, $proof, $selectedIds, $skipped) {
+        return DB::transaction(function () use ($actor, $eventId, $d, $scope, $hash, $key, $transfers, $proof, $selectedIds, $skipped, $override) {
             \App\Services\Scheduling\DailyCapacity::lock();
             User::whereKey($actor->id)->lockForUpdate()->firstOrFail();RecordActor::authorize($actor);
             $event = Event::whereKey($eventId)->lockForUpdate()->firstOrFail();
@@ -65,7 +67,7 @@ final class AssignEventTeam
             foreach ($d['people'] as $seat => $id) {
                 if (! $id) continue; $p = $units[(int) $id];
                 RecordWriteRejected::unless($p->kind === 'staff' && in_array($people[$seat]['skill'], $p->skills ?? [], true), 422, $p->name.' no tiene la habilidad para '.$people[$seat]['label'].'.');
-                RecordWriteRejected::unless(TeamSlots::free($p, $event, [], 0, true), 409, $p->name.' ya tiene otra fiesta o un bloqueo a esa hora.');
+                RecordWriteRejected::unless($override || TeamSlots::free($p, $event, [], 0, true), 409, $p->name.' ya tiene '.TeamSlots::clash($p, $event).'.');
                 RecordWriteRejected::unless(! in_array($p->id, $team, true), 422, $p->name.' está en dos puestos de la misma fiesta.');
                 $team[] = $p->id; $filled++;
                 if ($people[$seat]['skill'] === 'host') $hosts[] = $p->id;
@@ -86,7 +88,7 @@ final class AssignEventTeam
                 if ($wearer) {
                     RecordWriteRejected::unless($unit !== null, 422, 'Elige primero el traje de '.$s['label'].'.');
                     RecordWriteRejected::unless($wearer->kind === 'staff' && CostumeWearers::allows($unit, $wearer, $characters->get((int) $unit->character_id), $compat), 422, $wearer->name.' no puede usar el traje '.$unit->name.'.');
-                    RecordWriteRejected::unless(TeamSlots::free($wearer, $event, [], 0, true), 409, $wearer->name.' ya tiene otra fiesta o un bloqueo a esa hora.');
+                    RecordWriteRejected::unless($override || TeamSlots::free($wearer, $event, [], 0, true), 409, $wearer->name.' ya tiene '.TeamSlots::clash($wearer, $event).'.');
                     // Owner 2026-12-01: a recreadora can be the one who wears the character (one costume each).
                     // Owner 2026-12-01: anyone on the team (the animador too) can change and do a character — one costume each.
                     RecordWriteRejected::unless(! in_array($wearer->id, $wearers, true), 422, $wearer->name.' ya hace otro personaje en esta fiesta.');
@@ -106,7 +108,7 @@ final class AssignEventTeam
             if ($driver) {
                 // Owner 2026-12-01: someone on the team who goes alone (e.g. Tanya) may drive herself there without being a usual driver.
                 RecordWriteRejected::unless(MatchEventResources::driver($driver) || in_array($driver->id, $team, true), 422, $driver->name.' no está marcado como conductor.');
-                if (! in_array($driver->id, $team, true)) RecordWriteRejected::unless(TeamSlots::free($driver, $event, [], 0, true), 409, $driver->name.' ya tiene otra fiesta o un bloqueo a esa hora.');
+                if (! in_array($driver->id, $team, true)) RecordWriteRejected::unless($override || TeamSlots::free($driver, $event, [], 0, true), 409, $driver->name.' ya tiene '.TeamSlots::clash($driver, $event).'.');
             }
             if (! $driver && ! $external) {
                 $drivers = collect($team)->filter(fn ($id) => MatchEventResources::driver($units[$id]))->values();
@@ -122,7 +124,7 @@ final class AssignEventTeam
                     'Completa el equipo y conserva los trajes apartados para cambiar a otra persona.');
             }
             // Replace what this plan reserved before; keep units reserved by the booking itself (e.g. costumes held at confirmation).
-            $transfers->assertFits($event,\Carbon\CarbonImmutable::instance($event->starts_at)->utc(),$proof,$selectedIds);
+            if (! $override) $transfers->assertFits($event,\Carbon\CarbonImmutable::instance($event->starts_at)->utc(),$proof,$selectedIds);
             ResourceReservation::whereIn('id', $own)->where('event_id', $event->id)->delete();
             // Owner 2026-12-01: a costume another party only had set aside at booking moves here (that party picks another one).
             foreach ($costumeMoves as $m) {
@@ -160,7 +162,7 @@ final class AssignEventTeam
             $values = ['version' => ($plan?->version ?? 0) + 1, 'slots' => $slots, 'costumes' => $costumes, 'driver_resource_id' => $driver?->id, 'external_driver' => $external,
                 'reservation_ids' => $created, 'payload_sha256' => MutationKey::hash($payload), 'assigned_by' => $actor->id];
             $plan = $plan ? tap($plan)->update($values) : EventTeamPlan::create(['event_id' => $event->id, ...$values]);
-            Audit::recordFor($actor, 'event.team_assigned', $event, $before, ['plan_version' => $plan->version, 'people' => $team, 'driver' => $driver?->id, 'external_driver' => $external]);
+            Audit::recordFor($actor, 'event.team_assigned', $event, $before, ['plan_version' => $plan->version, 'people' => $team, 'driver' => $driver?->id, 'external_driver' => $external, 'owner_override' => $override]);
             MutationKey::store($scope, $key, $hash, 'event_team_plan', $plan->id);
             return $plan;
         }, 3);
