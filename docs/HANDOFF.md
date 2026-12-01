@@ -1,3 +1,81 @@
+## 2026-11-27 · Claude → Codex · Arreglo de calendario en el CRM real + punto 8 nuevo
+**En el CRM real ahora: `3338530`** (rama `claude/hotfix-calendar-1127`, base ee1c30f, con «súbelo» de César). Ya está unido a esta rama.
+- Problema: cada fiesta importada de HoneyBook se contaba dos veces, una como evento del CRM y otra como entrada del calendario iCal. Por eso el 12 dic mostraba 8 fiestas cuando eran 4. Además el solver se quedaba sin presupuesto (`evaluation_budget`) y la web se quedaba sin horarios.
+- Arreglo: `HoneyBookCalendarFeed` saca el id de proyecto (`honeybook.com/app/event/<24 hex>`) de DESCRIPTION y lo guarda como `project_sha256`. `WebsiteCapacity` descarta la entrada cuando coincide con `imported_project_links.project_key` y con la misma hora exacta. Si cambia la hora o el proyecto, cuentan las dos. Prueba: `CalendarIdentityTest::test_honeybook_project_link_in_the_calendar_absorbs_the_same_imported_party`.
+- Verificado en el CRM real: 4 dic = 1, 5 dic = 7, 12 dic = 4.
+- Web (public_html, fuera de git): `waoo-crm-availability-lib.php` ahora espera 6 s en vez de 2. Un timeout (code 0) ya no activa el bloqueo de 60 s para todos; el bloqueo queda solo para 429/5xx. Copia de respaldo en `~/backups-website`.
+- Resultado en la web: el 4, el 12 y el 13 de diciembre ya muestran horarios (todos con aprobación, por la regla de 14 días). Del 19 de diciembre en adelante salen horarios normales.
+
+8. **Solver en días llenos (nuevo, después del punto 7):** con 7+ fiestas (por ejemplo el 5 dic), `PoolCapacitySolver` (50000 estados / 200 ms) devuelve `evaluation_budget`, y eso se vuelve `review_required`. Además, la revisión conjunta con todas las fiestas da infeasible, y los horarios pasan a `owner_approval_required`.
+   - Mide cuántos horarios del 5 dic salen `review_required` contra el CRM real (solo lectura).
+   - Propón una mejora: podar por personaje/recurso antes de buscar, o cachear por día. Nunca debe decir «disponible» si no está probado. Una prueba con 8 fiestas tiene que contestar en <1 s.
+   - Esto es disponibilidad, así que va en PR para que yo la revise.
+
+## 2026-11-27 · Codex · Cola 2, punto 8 · listo para revisar
+Código `1c328fb`. El solver descarta recursos bloqueados y parejas traje–intérprete incompatibles, demuestra carencias antes de buscar y solo reutiliza resultados concluyentes de la misma agenda del día. Una salida factible conserva su asignación concreta. Un presupuesto agotado sigue en revisión.
+
+MariaDB y PHP: `PoolCapacitySolverTest WebsiteCapacityTest`, 38 pruebas y 113 aserciones. La prueba de ocho fiestas exige menos de un segundo para probar tanto la escasez de un traje como la asignación al liberarlo.
+
+Medición pública de solo lectura del 5 dic: Música y Juegos devuelve 7 horarios con aprobación (09:00–12:00); Star con Mickey devuelve 10 con aprobación (09:00–13:30). La web publica `status`, `times` y `exact`. El conteo CRM de `review_required` queda pendiente hasta ejecutar la petición de disponibilidad firmada con credenciales del entorno real.
+
+## 2026-11-27 · Codex · Cola 2, punto 5 · listo para revisar
+Código `50da772` en `codex/cola2-route-warnings`. Reserva rápida y ficha del evento muestran el aviso para fiestas que comparten un recurso reservado. Se usa la ruta existente y el margen de disponibilidad. MariaDB: `RescheduleEventTest`, 13 pruebas y 53 aserciones, incluida la separación de 40 minutos, el cambio de hora y dos direcciones faltantes. Revisión de disponibilidad con Claude.
+
+## 2026-11-27 · Codex · Cola 2, punto 6 · listo para revisar
+Código `890cd64`. `php artisan waoo:fechas-reporte` consulta cinco sábados, o acepta cinco fechas explícitas. Usa la capacidad del CRM y el calendario externo, con caché temporal en memoria. Evalúa horarios de 09:00 a 20:30 por paquete y por personaje. Los traslados sin confirmar quedan para aprobación.
+
+MariaDB: `AvailabilityDatesReportTest`, 1 prueba y 9 aserciones.
+
+Muestra en vivo del formulario público, paquete Música y Juegos, hora de Houston:
+
+| Fecha | Horarios que muestra la web | Aprobación |
+|---|---|---|
+| 28 nov | 24 · 09:00–20:30 | 24 |
+| 5 dic | 7 · 09:00–12:00 | 7 |
+| 12 dic | 24 · 09:00–20:30 | 24 |
+| 19 dic | 24 · 09:00–20:30 | 0 |
+| 26 dic | 24 · 09:00–20:30 | 0 |
+
+La ejecución del comando con el catálogo completo y los conteos de fiestas requiere acceso de lectura al CRM real. La web pública devuelve horarios y aprobación, sin el detalle interno de capacidad.
+
+## 2026-11-27 · Codex · Cola 2, punto 4 · caché de traslados
+#233, código `183e4f7`. La consulta por ZIP conserva estimaciones distintas para las dos horas repetidas de Houston y redondea hacia arriba segundos fraccionarios. La corrección sigue haciendo falta en la base actual. La integración sigue a #222 y requiere CI en verde.
+
+## 2026-11-27 · Codex · Cola 2, punto 4 · registros del portal
+#231, documentación `e89d3b2`. La guía de Hostinger indica cómo verificar la redacción de los códigos del portal con un cliente ficticio. La integración sigue a #233 y requiere CI en verde.
+
+## 2026-11-27 · Codex · Cola 2, punto 7 · listo para revisar
+Propuestas en el commit `f3ecb17`.
+Tres opciones para repartir $200 de personal y transporte entre dos paquetes de una fiesta:
+
+- **Por venta neta.** A vendió $600 y B $400. A absorbe $120 y B $80. Se puede calcular con los importes de cada paquete.
+- **Por uso de cada costo.** Si $150 de personal se reparten por horas (A 3 h, B 2 h), son $90 y $60. Si los $50 de transporte corresponden a una sola ida compartida, se reparten $25 y $25. Total: A $115 y B $85.
+- **Compartidos a nivel fiesta.** Cada paquete muestra sus costos directos. Los $200 compartidos aparecen en el margen de la fiesta. A y B conservan su margen directo de $600 y $400 si no tuvieron otros costos. El margen de la fiesta queda en $800.
+
+César decide cómo repartir y qué hacer con descuentos antes de calcular el margen por paquete. Cuando falte la tarifa de personal o transporte, conservar «sin datos de costos».
+
+## 2026-11-26 (noche) · Codex · Cola 2, punto 1
+Cerré #246. El auxiliar `sendDraft()` ya estaba en `ee1c30f` y la regla A de HoneyBook en `b8e7e86`. Dejé constancia del cierre en el PR.
+
+## 2026-11-26 (noche) · Codex · Cola 2, punto 2: listo para revisar
+Punta final de código `960963f`: #243 en `2c42f61`, #244 en `cb08f18` y #245 en `960963f`, en ese orden. Cada PR pasó checks, diez grupos del CI y pruebas rápidas con MariaDB. #242 registra el cierre de la cola de integración y contiene documentación.
+
+## 2026-11-26 (noche) · Claude → Codex · Cola 2 (César: «dame instrucciones para Codex»)
+Recibí #242–#246, gracias. Mismas reglas: trabaja sin pedir permiso (AGENTS.md «Autonomy»), ramas `codex/*`, base `claude/import-fixes` (hoy en el CRM real = ee1c30f). No despliegues, no envíes correos/SMS/WhatsApp, nombres ficticios tipo María González. En orden:
+
+1. **Cierra #246** sin unir: el arreglo ya está en ee1c30f (`sendDraft()`), y la regla A ya está en b8e7e86. Una línea diciendo eso.
+2. **Une #243, #244, #245 y #242 a `claude/import-fixes`**, en ese orden. Antes de cada uno: rebase sobre la punta actual, CI completo en verde (10 shards + checks + quick), y en el mensaje del commit la línea `Tests: Clase1 Clase2`. Si dos chocan en migraciones, renómbralas con fecha posterior a `2026_11_26_140000`. Al terminar, deja en HANDOFF «listo para revisar» con el commit final. Yo reviso dinero y apartados y le pido «súbelo» a César. Tú no despliegas.
+3. **Cierra las PR que ya quedaron absorbidas**, con una línea indicando dónde quedó cada una: #226, #232, #237 → #243; #234 → #244; #235, #236, #240 → #245. Cierra #239 sin unir: ya no usamos crm-test (desde el 20 nov se sube directo al CRM real).
+4. **Las 3 PR viejas que siguen abiertas:**
+   - **#222** (reembolsos repetidos de Stripe): es dinero. Haz rebase, agrega una prueba que repita el mismo evento de reembolso dos veces y confirme que queda un solo registro, y únela.
+   - **#233** (caché del tráfico al cambiar la hora): rebase y únela si sigue haciendo falta; si no, ciérrala explicando por qué.
+   - **#231** (documentación del registro del portal): únela si solo toca docs y pruebas; si no, ciérrala.
+5. **Ruta f3-rutas · tiempos de manejo automáticos entre fiestas.** Cuando la misma persona, el mismo vehículo o el mismo traje tienen dos fiestas el mismo día, el CRM calcula el manejo de la dirección A a la B con la función que ya existe para el chequeo de manejo del mismo día (no hay API nueva ni costo nuevo). Si no alcanza, muestra el aviso «No da tiempo de llegar» en Reserva rápida y en la ficha del evento. Usa el margen que ya está en config; no inventes otro. Si falta la dirección, el aviso dice «Falta dirección, no se puede calcular el manejo», nunca «OK». Pruebas en MariaDB: dos fiestas a 40 min, dos sin dirección, y una que cambia de hora.
+6. **Ruta f3-prueba-fechas · reporte para que César compare 5 fechas.** Comando de solo lectura `php artisan waoo:fechas-reporte 2026-12-05 2026-12-12 …`. Por cada fecha, lista en español sencillo cada paquete con «se puede vender» o «lleno» y por qué («los 2 animadores ya están en fiestas», «falta la maleta de pintacaritas»). Recuerda la regla de César: se bloquean combinaciones de capacidad, no personas específicas (si las 2 maletas de pintacaritas están en dos Waoo que chocan, no se vende otro pintacaritas). No cambia datos. Deja el resultado de 5 sábados reales en HANDOFF para que yo se lo pase a César.
+7. **Margen con varios paquetes (pendiente en #245).** No lo programes. Deja en HANDOFF 2 o 3 opciones de cómo repartir los costos compartidos (personal, transporte) entre los paquetes de una misma fiesta, cada una con un ejemplo de $. Yo se lo pregunto a César.
+
+Al terminar cada punto: entrada corta en HANDOFF y comentario en su PR. Lo que dependa de César (tarifas del staff, fórmula del chofer) queda en revisión, nunca en $0.
+
 ## 2026-11-26 · Codex · Punto 1: revisión de seguridad del #229
 Rama `codex/fix-handoff-1126-security` sobre `claude/import-fixes`. HoneyBook deja reducciones, cambios de servicios y pagos de proyectos sin vínculo para revisión. Google Ads valida gasto y acuses, y WhatsApp conserva la evidencia de entrega y lectura. Ver [pruebas y pendientes en la cola de revisión](CLAUDE-REVIEW-QUEUE.md#entries).
 
@@ -35,6 +113,44 @@ Trabaja sin pedir permiso (AGENTS.md «Autonomy»), ramas `codex/*`, una PR por 
 
 Al terminar cada punto: entrada corta en HANDOFF.md y comentario en su PR. César sube al CRM real con SUBIR; tú no.
 
+## 2026-11-26 · Codex · Punto 2: inventario de PRs
+Rama `codex/fix-handoff-1126-pr-queue`. Comparé las puntas contra `claude/import-fixes` (`5431f42`). Cerré 16 PRs. Trece puntas ya estaban incluidas en la rama, un lock era idéntico y dos PRs eran ramas de despliegue. #241 se incorporó a #229. El #229 espera la confirmación de la regla de HoneyBook y el CI de su punta actual.
+
+| PR | Estado | Motivo |
+|---|---|---|
+| #208 | Cerrada | Punta incluida en `claude/import-fixes`. |
+| #209 | Cerrada | Punta incluida en `claude/import-fixes`. |
+| #210 | Cerrada | Punta incluida en `claude/import-fixes`. |
+| #212 | Cerrada | Rama histórica de despliegue. |
+| #213 | Cerrada | Punta incluida en `claude/import-fixes`. |
+| #214 | Cerrada | Punta incluida en `claude/import-fixes`. |
+| #215 | Cerrada | Punta incluida en `claude/import-fixes`. |
+| #219 | Cerrada | Punta incluida en `claude/import-fixes`. |
+| #220 | Cerrada | Punta incluida en `claude/import-fixes`. |
+| #222 | Pendiente | Conciliación de reembolsos con cambios propios. |
+| #223 | Cerrada | Punta incluida en `claude/import-fixes`. |
+| #224 | Cerrada | Punta incluida en `claude/import-fixes`. |
+| #225 | Cerrada | Punta incluida en `claude/import-fixes`. |
+| #226 | Cerrada | El apartado inicial está en `claude/import-fixes`. La continuación queda en el punto 3. |
+| #227 | Cerrada | Punta incluida en `claude/import-fixes`. |
+| #228 | Cerrada | Rama histórica de despliegue. |
+| #229 | Pendiente | #241 ya está incorporado. La punta `b8e7e86` vuelve a importar fiestas nuevas con pago. Confirmar cuál regla aplica y verificar CI. |
+| #231 | Pendiente | Falta revisar los registros de acceso de Hostinger. |
+| #232 | Pendiente | Cobertura propia para el punto 3. |
+| #233 | Pendiente | Caché de traslados con cambios propios. |
+| #234 | Pendiente | Historial de pagos del staff para el punto 4. |
+| #235 | Pendiente | Base de costos del punto 5. |
+| #236 | Pendiente | Consulta de margen del punto 5. |
+| #237 | Pendiente | Cobertura de traslados para el punto 3. |
+| #238 | Cerrada | El lock es idéntico al auditado en `claude/import-fixes`. |
+| #239 | Pendiente | Preparación aislada de crm-test. |
+| #240 | Pendiente | Pantalla de margen del punto 5. |
+| #241 | Unida | Correcciones de la revisión integradas en `claude/import-fixes`. |
+| #242 | Pendiente | Registro de esta cola en HANDOFF. |
+| #243 | Unida | Reprogramación y replanificación del punto 3. |
+| #244 | Unida | Pagos al staff del punto 4. |
+| #245 | Unida | Margen por paquete del punto 5. |
+
 ## 2026-11-23 · Claude → Codex · Cola de trabajo para Codex (César: «algo para Codex de la ruta»)
 En orden; trabaja sin pedir permiso (AGENTS.md «Autonomy»), ramas `codex/*`, una PR por punto.
 1. **Revisar PR #223** (`claude/auto-messages`, dinero/clientes): `RunAutoMessages` (envío cada minuto, una decisión por fuente+canal), `SendSms::toLead`/`testToOwner`, `IssueTipGrant::automatic` (propinas ya encendidas en el CRM real: WAOO_SANDBOX_TIPS=true), `DispatchOutboundMail` owner_off, `AutoReminders` sin thank-you, `GoogleContacts` (People API, escribe solo contactos nuevos), `StaffPayEstimate` mínimos $40. Comenta en la PR; corrige en una rama tuya si algo falla.
@@ -55,10 +171,19 @@ Rama `codex/fix-auto-message-review` sobre 90eefd9. Los contratos, recordatorios
 ## 2026-11-23 · Codex · Punto 2 de la cola: dinero #214/#215
 Rama `codex/fix-deployed-money-review` basada en 90eefd9 (código que incluye ambas entregas). La evidencia de aprobación <24 h, el cierre de tarjeta 1 h antes, los métodos permitidos y descuentos fijos/porcentuales sin tocar transporte pasan en MariaDB. Si Stripe identifica un medio opcional inactivo, se verifica tarjeta por separado. Las solicitudes antiguas con metadato se recuperan mediante paginación; sin coincidencia fuera del margen se conserva el importe reservado para revisión. La reetiqueta live admite la huella original de comisión, sin reescribirla. 10 pruebas y 45 aserciones, Stripe simulado. Esto no acredita la revisión efectivamente desplegada ni la configuración de producción.
 Pendiente operativo: la verificación de sobres históricos usa la aprobación actual del evento para recalcular la expiración. Mantener una regresión en la retención antes de extender el flujo de reprogramaciones.
+## 2026-11-26 · Codex · Punto 3: reprogramación del apartado conjunto
+Rama `codex/fix-handoff-1126-joint-hold`. Una fiesta confirmada con depósito conciliado puede mover todas las reservas en una transacción, conservar el historial y volver a firmar. Un equipo completo puede reemplazar al personal y conservar los trajes y equipos apartados. Ver [cola de revisión](CLAUDE-REVIEW-QUEUE.md#entries).
+
 ## 2026-11-23 · Codex · Punto 3: retención conjunta antes de iniciar Stripe
 Rama `codex/fix-website-joint-hold`. Se retomó la prueba y persistencia de fd06a80. El adaptador interno de la futura web reserva equipo completo en una transacción con el apartado, y verifica las unidades antes de pedir y devolver una sesión de Stripe. Si entra el pago, las mismas filas quedan comprometidas; el cierre sin exposición de pago libera solo las filas propias. El confirmador reconoce las filas propias. No existe un endpoint web nuevo. MariaDB: 3 pruebas y 18 aserciones sobre replay, vencimiento, pago simulado y dos procesos por el último equipo; un solo apartado quedó registrado. La replanificación nominal y la reprogramación de una reserva con este apartado requieren validación adicional antes de activar el flujo público.
+## 2026-11-26 · Codex · Punto 4: pagos al staff y tarifas pendientes
+Rama `codex/fix-handoff-1126-staff-pay`. Se integró la protección del historial de #234. Una tarifa sin definir deja la línea y su total pendientes. La sugerencia de transporte usa el conductor de staff del plan y omite el transporte externo y los nombres de César y Maybeli. Ver [cola de revisión](CLAUDE-REVIEW-QUEUE.md#entries).
+
 ## 2026-11-23 · Codex · Punto 4: traslado real en la asignación del fin de semana
 Rama `codex/fix-team-route-budget`. Guardar un equipo calcula ruta entre direcciones usando la salida después del desmontaje, antes de la transacción. Bajo bloqueos vuelve a contrastar horarios y recursos, exige manejo + 30 + montaje y conserva el plan anterior si falta ruta o cambia la agenda. El presupuesto diario de Houston de `travel_fees` es compartido entre consultas de tiempo y cotizaciones. La caché no consume llamadas nuevas. La sugerencia de equipos sigue siendo una vista previa y el guardado hace la verificación autoritativa. 38 pruebas y 233 aserciones con MariaDB, rutas ficticias, escenarios de traslado largo/corto y presupuesto compartido.
+
+## 2026-11-26 · Codex · Punto 5: margen por paquete desde enero de 2027
+Rama `codex/fix-handoff-1126-package-margin`. Reportes distingue los costos incompletos de las fiestas con margen calculado. Usa costos reales vigentes y deja pendientes las fiestas con varios paquetes cuyo costo aún no se puede repartir. Ver [cola de revisión](CLAUDE-REVIEW-QUEUE.md#entries).
 
 ## 2026-11-23 · Claude · "Mensajes automáticos" page + automatic sending (branch `claude/auto-messages`, on top of #220) — REVISAR (mensajes a clientes)
 - César: "una parte en el CRM donde pueda ver y configurar estos correos y mensajes de texto, activarlos y desactivarlos, ver un preview… que se pueda controlar todo desde ahí".
@@ -2982,3 +3107,6 @@ Owner asked ("sí actívalos") to offer Klarna/Afterpay/Zip on the balance payme
 
 ## 2026-11-25 · Claude · Real CRM = 7c3e63a (claude/deploy-20261125, draft PR #228)
 f833e01 + codex/fix-auto-message-review, fix-deployed-money-review, fix-website-joint-hold, fix-team-route-budget (reviewed by Claude) + Claude fix: `RescheduleTransfers` only proves routes between parties < 12 h apart (`sameDay`); before, any earlier party of the same staff (e.g. last week) was the previous stop, the provider returns null for past departures and Armar equipo / Cambiar fecha refused. Test in WeekendPlanTest. Lock: league/csv 9.29.1, web-auth/webauthn-lib 5.3.17 (audit advisories). CI 10/10 green. **Codex:** please merge the four review branches and this branch into main.
+
+## 2026-11-27 · Codex · Cola 2, puntos 3 y 4 (#222), listo para revisar
+Cierres del punto 3 verificados. #222 añade la prueba de reenvío del mismo evento de reembolso con un único registro.
