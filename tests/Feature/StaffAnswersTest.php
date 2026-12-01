@@ -78,7 +78,7 @@ class StaffAnswersTest extends TestCase
         $s = app(SuggestWeekendTeams::class)->execute([$sat]);
         $this->assertSame($this->id('SOFIA-MENDEZ'), array_values($s[$sat->id]['people'])[0], 'María said she cannot work Saturday.');
         $this->actingAs($this->owner);
-        Livewire::test(\App\Filament\Pages\WeekendPlan::class)->assertSee('María González · dijo que no')->assertSee('0</b> pueden', false);
+        Livewire::test(\App\Filament\Pages\WeekendPlan::class)->assertSee('dijo que no')->assertSee('María González')->assertSee('\u0022s\u0022:\u0022no\u0022', false)->assertSee('0</b> pueden', false);
     }
 
     public function test_staff_confirm_or_decline_and_the_owner_replaces(): void
