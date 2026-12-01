@@ -2,7 +2,7 @@
 <div class="ws2">
     <div class="ws2-head">
         <div><h2>Resumen del fin de semana</h2><p>{{ $range }} · lo que está guardado</p></div>
-        <button type="button" class="wcal-btn" onclick="window.print()">Imprimir</button>
+        <a class="wcal-btn" href="{{ $printUrl }}" target="_blank" rel="noopener">Imprimir (A4)</a>
     </div>
     @if ($crew)
         <section class="ws2-crew">

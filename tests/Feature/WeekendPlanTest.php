@@ -479,6 +479,11 @@ class WeekendPlanTest extends TestCase
             ->assertSee('Ana Rodríguez')->assertSee('Quién trabaja')->assertSee('Imprimir')->assertSee('1:30 p. m.')->assertSee('María González')
             ->assertSee('Maneja');
         $page->call('toggleSummary')->assertDontSee('Trajes del día')->assertSee('Ver resumen');
+        // A4 print document (owner 2026-12-01).
+        $friday = $page->get('friday');
+        $this->get('/admin/planear-fin-de-semana/imprimir?viernes='.$friday)->assertOk()->assertSee('size: A4', false)->assertSee('Resumen del fin de semana')
+            ->assertSee('Ana Rodríguez')->assertSee('Elsa 1')->assertSee('Quién trabaja');
+        $this->get('/admin/planear-fin-de-semana/imprimir?viernes=nope')->assertNotFound();
     }
 
     public function test_the_owner_sees_the_exact_clash_and_can_save_anyway(): void

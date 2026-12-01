@@ -17,7 +17,7 @@
 
     @if ($showSummary)
         @php($sumDays = $this->summary())
-        @include('filament.pages.partials.weekend-summary', ['days' => $sumDays, 'crew' => $this->weekendStaff($sumDays), 'range' => $b['range']])
+        @include('filament.pages.partials.weekend-summary', ['days' => $sumDays, 'crew' => $this->weekendStaff($sumDays), 'range' => $b['range'], 'printUrl' => url('/admin/planear-fin-de-semana/imprimir?viernes='.$friday)])
     @else
     @forelse ($b['days'] as $day)
         <h3 class="wtp-day">{{ $day['label'] }} <span class="wtp-avail">Staff: <b>{{ $day['avail']['yes'] }}</b> pueden · {{ $day['avail']['no'] }} no · {{ $day['avail']['none'] }} sin responder</span></h3>
