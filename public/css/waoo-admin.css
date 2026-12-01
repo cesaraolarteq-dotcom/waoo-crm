@@ -552,3 +552,25 @@ a.wdash-item:focus-visible{outline:0;box-shadow:var(--focus)}
 .waoo-package-margin h3{overflow-wrap:anywhere}
 @media (min-width:641px){.wtp-costume .wsp{grid-column:2}.wtp-add button{grid-column:2}} .wtp-add button{justify-self:start}
 .wsp.is-open{z-index:60} .wtp-card:has(.wsp.is-open){position:relative;z-index:5}
+/* Resumen del fin de semana (owner 2026-12-01) */
+.wsum-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin:6px 0 10px}
+.wsum-head h2{font-size:18px;font-weight:700;color:#0E1B52;margin:0}
+.wsum-day{margin:16px 0 22px}
+.wsum-day h3{font-size:15px;font-weight:700;color:#0E1B52;margin:0 0 10px}
+.wsum-cols{display:grid;grid-template-columns:minmax(0,2fr) minmax(240px,1fr);gap:12px}
+.wsum-parties{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;align-content:start}
+.wsum-party,.wsum-box{background:#fff;border:1px solid #E3E6F2;border-radius:14px;padding:12px 14px}
+.wsum-party header{color:#0E1B52;margin-bottom:2px}
+.wsum-party ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:4px;font-size:13.5px;color:#0E1B52}
+.wsum-party li{display:grid;grid-template-columns:110px 1fr;gap:8px}
+.wsum-party li span{color:#6B7398}
+.wsum-party em{font-style:normal;color:#6B7398}
+.wsum-warn{margin-top:8px;font-size:12.5px;color:var(--warn);font-weight:600}
+.wsum-box{margin-bottom:10px} .wsum-box h4{font-size:13px;font-weight:700;color:#0E1B52;margin:0 0 8px;text-transform:uppercase;letter-spacing:.04em}
+.wsum-row{display:flex;gap:10px;align-items:flex-start;padding:6px 0;border-top:1px solid #EEF0F6;font-size:13.5px;color:#0E1B52}
+.wsum-row:first-of-type{border-top:0} .wsum-row input{margin-top:3px;width:16px;height:16px}
+@media (max-width:900px){.wsum-cols{grid-template-columns:1fr}}
+.dark .wsum-party,.dark .wsum-box{background:#111a44;border-color:rgba(255,255,255,.1)}
+.dark .wsum-head h2,.dark .wsum-day h3,.dark .wsum-party header,.dark .wsum-party ul,.dark .wsum-box h4,.dark .wsum-row{color:#fff}
+.dark .wsum-row{border-color:rgba(255,255,255,.08)}
+@media print{.fi-sidebar,.fi-topbar,.wtp-head,.wsum-head button,.fi-page-header-main-ctn nav{display:none!important}.wsum-party,.wsum-box{break-inside:avoid;background:#fff!important;color:#000!important}.wsum-cols{grid-template-columns:2fr 1fr}}

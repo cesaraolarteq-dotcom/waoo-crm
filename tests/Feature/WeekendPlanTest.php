@@ -464,4 +464,19 @@ class WeekendPlanTest extends TestCase
         try { $this->save($star, ['people' => [], 'costumes' => [$cs => ['unit_id' => $unit, 'wearer_id' => null]]]); $this->fail('A chosen costume was taken by another party.'); }
         catch (\App\Exceptions\RecordWriteRejected $x) { $this->assertStringContainsString('ya está en otra fiesta', $x->getMessage()); }
     }
+
+    public function test_after_saving_a_summary_shows_teams_and_costumes_to_take_out(): void
+    {
+        $e = $this->party('2026-11-07 14:00', elsa: true);
+        $need = TeamSlots::for($e); [$ent, $host] = array_column($need['people'], 'key'); $c = $need['costumes'][0]['key'];
+        $page = Livewire::test(\App\Filament\Pages\WeekendPlan::class)
+            ->set("picks.{$e->id}.people.$ent", Resource::where('code', 'CESAR')->value('id'))
+            ->set("picks.{$e->id}.people.$host", Resource::where('code', 'LUIS-PEREZ')->value('id'))
+            ->set("picks.{$e->id}.costumes.$c.unit_id", Resource::where('code', 'ELSA-1')->value('id'))
+            ->set("picks.{$e->id}.costumes.$c.wearer_id", Resource::where('code', 'ANA-RODRIGUEZ')->value('id'))
+            ->call('saveAll');
+        $page->assertSet('showSummary', true)->assertSee('Resumen del fin de semana')->assertSee('Trajes para sacar')->assertSee('Elsa 1')
+            ->assertSee('Ana Rodríguez')->assertSee('Quién trabaja')->assertSee('Imprimir');
+        $page->call('toggleSummary')->assertDontSee('Trajes para sacar')->assertSee('Ver resumen');
+    }
 }

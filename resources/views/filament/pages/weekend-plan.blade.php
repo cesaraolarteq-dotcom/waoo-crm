@@ -8,12 +8,16 @@
         </div>
         @if ($b['count'])
             <div class="wtp-actions">
+                <button type="button" class="wcal-btn" wire:click="toggleSummary">{{ $showSummary ? 'Volver a armar' : 'Ver resumen' }}</button>
                 <button type="button" class="wcal-btn" wire:click="suggest" wire:loading.attr="disabled">Sugerir todo</button>
                 <button type="button" class="wcal-btn on" wire:click="saveAll" wire:loading.attr="disabled">Guardar</button>
             </div>
         @endif
     </div>
 
+    @if ($showSummary)
+        @include('filament.pages.partials.weekend-summary', ['days' => $this->summary(), 'range' => $b['range']])
+    @else
     @forelse ($b['days'] as $day)
         <h3 class="wtp-day">{{ $day['label'] }} <span class="wtp-avail">Staff: <b>{{ $day['avail']['yes'] }}</b> pueden · {{ $day['avail']['no'] }} no · {{ $day['avail']['none'] }} sin responder</span></h3>
         <div class="wtp-grid">
@@ -66,4 +70,5 @@
     @empty
         <div class="wtp-empty">No hay fiestas confirmadas esta semana.@if ($next = $this->nextWeekWithParties()) <button type="button" class="wcal-btn" wire:click="shiftWeek({{ $next['weeks'] }})">Ir a la próxima: {{ $next['label'] }}</button>@endif</div>
     @endforelse
+    @endif
 </x-filament-panels::page>

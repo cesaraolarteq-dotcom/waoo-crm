@@ -118,6 +118,7 @@ class WeekendPlan extends Page
         $this->load();
         if ($errors) Notification::make()->warning()->title($ok.' guardadas · '.count($errors).' con problema')->body(implode("\n", $errors))->persistent()->send();
         else Notification::make()->success()->title('Equipo guardado')->body($ok.' fiestas. Cada persona ya lo ve en su enlace del staff.')->send();
+        if ($ok) $this->showSummary = true; // owner 2026-12-01: after saving, show how everything ended up
     }
 
     /** Audit 2026-11-04: an empty week offers a jump to the next week with a confirmed party. */
@@ -135,6 +136,54 @@ class WeekendPlan extends Page
     public const ADDABLE = ['host' => 'Recreador/a', 'entertainer' => 'Animador/a', 'face_painter' => 'Pintacaritas', 'performer' => 'Personaje / intérprete', 'dj' => 'DJ'];
 
     public array $addSkill = [];
+
+    public bool $showSummary = false;
+
+    public function toggleSummary(): void { $this->showSummary = ! $this->showSummary; }
+
+    /**
+     * Owner 2026-12-01: «Resumen del fin de semana» from what is SAVED (not the unsaved picks): per day the parties with their
+     * team, characters (costume + who wears it) and driver; who works that day; and the costumes to take out, in time order.
+     */
+    public function summary(): array
+    {
+        $days = []; $tz = 'America/Chicago';
+        $names = Resource::whereIn('kind', ['staff', 'costume'])->pluck('name', 'id');
+        foreach ($this->events() as $e) {
+            $plan = \App\Models\EventTeamPlan::where('event_id', $e->id)->first();
+            $start = $e->starts_at->setTimezone($tz); $end = $e->ends_at->setTimezone($tz);
+            $key = $start->toDateString();
+            $days[$key]['label'] ??= ucfirst($start->locale('es')->translatedFormat('l j \d\e F'));
+            $team = []; $chars = []; $missing = [];
+            foreach ($plan?->slots ?? [] as $slot) {
+                $label = preg_replace('/\s*\d+$/', '', (string) ($slot['label'] ?? 'Puesto'));
+                if ($slot['skipped'] ?? false) continue;
+                if ($slot['resource_id'] ?? null) $team[] = ['role' => $label, 'who' => $names[$slot['resource_id']] ?? '—'];
+                else $missing[] = $label;
+            }
+            foreach ($plan?->costumes ?? [] as $c) {
+                $character = \App\Models\Character::whereKey($c['character_id'] ?? 0)->value('name') ?? 'Personaje';
+                $unit = ($c['unit_id'] ?? null) ? ($names[$c['unit_id']] ?? '—') : null;
+                $who = ($c['wearer_id'] ?? null) ? ($names[$c['wearer_id']] ?? '—') : null;
+                $chars[] = ['character' => $character, 'unit' => $unit, 'who' => $who];
+                if (! $unit) $missing[] = 'traje de '.$character;
+                if (! $who) $missing[] = 'quién hace '.$character;
+                if ($unit) $days[$key]['costumes'][] = ['unit' => $unit, 'character' => $character, 'time' => $start->locale('es')->translatedFormat('g:i a'), 'party' => $e->title, 'who' => $who, 'sort' => $start->timestamp];
+            }
+            $driver = $plan?->external_driver ? 'Conductor externo' : (($plan?->driver_resource_id) ? ($names[$plan->driver_resource_id] ?? '—') : null);
+            foreach ([...array_column($team, 'who'), ...array_filter(array_column($chars, 'who'))] as $person) $days[$key]['people'][$person][] = $start->locale('es')->translatedFormat('g:i a');
+            $days[$key]['parties'][] = ['title' => $e->title, 'time' => $start->locale('es')->translatedFormat('g:i a').' – '.$end->locale('es')->translatedFormat('g:i a'),
+                'place' => (string) (\App\Support\ClientAddress::forEvent($e)[0] ?? ''), 'team' => $team, 'chars' => $chars, 'driver' => $driver,
+                'saved' => (bool) $plan, 'missing' => $plan ? array_values(array_unique($missing)) : ['todavía no se guardó el equipo']];
+        }
+        ksort($days);
+        foreach ($days as &$d) {
+            $d['costumes'] ??= []; usort($d['costumes'], fn ($a, $b) => $a['sort'] <=> $b['sort']);
+            $d['people'] = collect($d['people'] ?? [])->map(fn ($times, $who) => ['who' => $who, 'count' => count(array_unique($times)), 'first' => $times[0]])->sortBy('who')->values()->all();
+        }
+        unset($d);
+        return array_values($days);
+    }
 
     /** «Por qué» of the last suggestion, per party and seat (owner 2026-12-01). */
     #[Locked] public array $why = [];
