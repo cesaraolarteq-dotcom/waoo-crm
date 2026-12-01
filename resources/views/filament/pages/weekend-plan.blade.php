@@ -35,6 +35,7 @@
                                 <option value="none">Nadie (va sin {{ mb_strtolower(preg_replace('/\s*\d+$/', '', $s['label'])) }})</option>
                             </select>
                             @if ($s['status'])<span class="wtp-ans {{ $s['status'][0] }}">{{ $s['status'][1] }}@if ($s['status'][0] === 'bad') <button type="button" class="wtp-rep" wire:click="replace({{ $p['id'] }}, '{{ $s['key'] }}')">Reemplazar</button>@endif</span>@endif
+                            @if ($s['added'] ?? false)<button type="button" class="wtp-rep" wire:click="removeSeat({{ $p['id'] }}, '{{ $s['key'] }}')">Quitar puesto</button>@endif
                         </label>
                     @endforeach
                     @foreach ($p['costumes'] as $c)
@@ -50,6 +51,10 @@
                             @if ($c['status'])<span class="wtp-ans {{ $c['status'][0] }}">{{ $c['status'][1] }}@if ($c['status'][0] === 'bad') <button type="button" class="wtp-rep" wire:click="replace({{ $p['id'] }}, '{{ $c['key'] }}', true)">Reemplazar</button>@endif</span>@endif
                         </div>
                     @endforeach
+                    <div class="wtp-seat wtp-add"><span>Agregar persona</span>
+                        <select wire:model="addSkill.{{ $p['id'] }}">@foreach (\App\Filament\Pages\WeekendPlan::ADDABLE as $k => $name)<option value="{{ $k }}">{{ $name }}</option>@endforeach</select>
+                        <button type="button" class="wtp-rep" wire:click="addSeat({{ $p['id'] }})">+ Agregar</button>
+                    </div>
                     <label class="wtp-seat wtp-driver"><span>Conductor</span>
                         <select wire:model.live="picks.{{ $p['id'] }}.driver">
                             <option value="">{{ $p['auto_driver'] ? $p['auto_driver'].' (automático)' : ($p['drivers'] ? '— Elegir —' : ($p['team_empty'] ? 'Se elige al armar el equipo' : 'Nadie del equipo maneja')) }}</option>

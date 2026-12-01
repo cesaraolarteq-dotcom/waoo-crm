@@ -36,6 +36,12 @@ final class TeamSlots
                 }
             }
         }
+        // Owner 2026-12-01: seats the owner added by hand (corporate / custom parties).
+        foreach ((array) ($event->extra_team_seats ?? []) as $x) {
+            $skill = (string) ($x['skill'] ?? 'host');
+            $n = $count[$skill] = ($count[$skill] ?? 0) + 1;
+            $people[] = ['key' => 'x'.$x['id'], 'label' => (Labels::SKILL[$skill] ?? $skill).' '.$n, 'skill' => $skill, 'added' => true];
+        }
         return ['people' => $people, 'costumes' => $costumes, 'needs_driver' => $driver || $people !== [] || $costumes !== [], 'team_skills' => self::teamSkills($event)];
     }
 

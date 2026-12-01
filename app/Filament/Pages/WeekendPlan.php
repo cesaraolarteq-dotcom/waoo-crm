@@ -129,6 +129,36 @@ class WeekendPlan extends Page
         return ['weeks' => (int) floor($from->diffInDays($local->startOfDay()) / 7) + 1, 'label' => $local->locale('es')->translatedFormat('D j M')];
     }
 
+    /** Seats the owner can add by hand (owner 2026-12-01: corporate parties are almost always custom). */
+    public const ADDABLE = ['host' => 'Recreador/a', 'entertainer' => 'Animador/a', 'face_painter' => 'Pintacaritas', 'performer' => 'Personaje / intérprete', 'dj' => 'DJ'];
+
+    public array $addSkill = [];
+
+    public function addSeat(int $eventId): void
+    {
+        $e = $this->events()->firstWhere('id', $eventId);
+        $skill = $this->addSkill[$eventId] ?? 'host';
+        if (! $e || ! isset(self::ADDABLE[$skill])) return;
+        $seats = (array) ($e->extra_team_seats ?? []);
+        if (count($seats) >= 20) { Notification::make()->warning()->title('Máximo 20 personas agregadas')->send(); return; }
+        $id = Str::lower(Str::random(8)); $seats[] = ['id' => $id, 'skill' => $skill];
+        $e->forceFill(['extra_team_seats' => $seats])->save();
+        \App\Services\Audit::recordFor(Filament::auth()->user(), 'event.team_seat_added', $e, [], ['skill' => $skill]);
+        $this->picks[$eventId]['people']['x'.$id] = null;
+    }
+
+    public function removeSeat(int $eventId, string $key): void
+    {
+        $e = $this->events()->firstWhere('id', $eventId);
+        if (! $e) return;
+        $seats = collect((array) ($e->extra_team_seats ?? []));
+        if (! $seats->contains(fn ($x) => 'x'.$x['id'] === $key)) return;
+        if (! empty(TeamSlots::current($e)['people'][$key])) { Notification::make()->warning()->title('Primero quita a la persona de ese puesto y toca «Guardar»')->send(); return; }
+        $e->forceFill(['extra_team_seats' => $seats->reject(fn ($x) => 'x'.$x['id'] === $key)->values()->all() ?: null])->save();
+        \App\Services\Audit::recordFor(Filament::auth()->user(), 'event.team_seat_removed', $e, [], ['seat' => $key]);
+        unset($this->picks[$eventId]['people'][$key]);
+    }
+
     /** Owner 2026-12-01: a custom party may not include face painting even if it was built on the Waoo package. */
     public function setNoFacePaint(int $eventId, bool $off): void
     {
@@ -182,7 +212,8 @@ class WeekendPlan extends Page
             $status = fn ($id) => $id && $id !== 'none' ? (['yes' => ['ok', 'Confirmó'], 'no' => ['bad', 'No puede'.(($n = $answers[(int) $id]->note ?? null) ? ': '.$n : '')]][$answers[(int) $id]->answer ?? ''] ?? ['wait', 'Sin confirmar']) : null;
             $seats = collect($need['people'])->map(fn ($s) => [...$s, 'options' => $sorted->filter(fn ($r) => in_array($s['skill'], $r->skills ?? [], true))->mapWithKeys(fn ($r) => [$r->id => $label($r, $e)])->all(),
                 'status' => $status($p['people'][$s['key']] ?? null)])->all();
-            $cos = collect($need['costumes'])->map(fn ($s) => [...$s, 'units' => $costumes->filter(fn ($u) => (int) $u->character_id === $s['character_id'] && TeamSlots::free($u, $e))->pluck('name', 'id')->all(),
+            // Owner 2026-12-01: a costume travels with its team from one party to the next; only an overlap blocks it (saving checks the same).
+            $cos = collect($need['costumes'])->map(fn ($s) => [...$s, 'units' => $costumes->filter(fn ($u) => (int) $u->character_id === $s['character_id'] && TeamSlots::free($u, $e, [], 0))->pluck('name', 'id')->all(),
                 'wearers' => $sorted->filter(fn ($r) => in_array('performer', $r->skills ?? [], true))->mapWithKeys(fn ($r) => [$r->id => $label($r, $e)])->all(),
                 'status' => $status($p['costumes'][$s['key']]['wearer_id'] ?? null)])->all();
             $team = array_filter([...array_values($p['people']), ...array_column($p['costumes'], 'wearer_id')], fn ($v) => $v && $v !== 'none');

@@ -331,4 +331,53 @@ class WeekendPlanTest extends TestCase
         $this->save($e->fresh(), ['people' => [$ent => Resource::where('code', 'CESAR')->value('id'), $host => Resource::where('code', 'LUIS-PEREZ')->value('id')]], 1);
         $this->assertDatabaseHas('audit_entries', ['action' => 'event.face_paint_rule']);
     }
+
+    public function test_a_recreadora_can_wear_the_character_but_not_two_costumes(): void
+    {
+        // Owner 2026-12-01 (KPOP Waoo): the recreadoras are the ones in the character costumes.
+        $e = $this->party('2026-11-07 11:00', elsa: true);
+        $need = TeamSlots::for($e); [$ent, $host] = array_column($need['people'], 'key'); $c = $need['costumes'][0]['key'];
+        $ana = Resource::where('code', 'ANA-RODRIGUEZ')->value('id');
+        $plan = $this->save($e, ['people' => [$ent => Resource::where('code', 'CESAR')->value('id'), $host => $ana],
+            'costumes' => [$c => ['unit_id' => Resource::where('code', 'ELSA-1')->value('id'), 'wearer_id' => $ana]]]);
+        $this->assertSame(3, ResourceReservation::where('event_id', $e->id)->count()); // César, Ana once, the costume
+        // The animador seat is not a recreadora: César cannot also be the character (and cannot wear it anyway).
+        $nicole = Resource::where('code', 'NICOLE-HERNANDEZ')->value('id');
+        Resource::whereKey($nicole)->update(['skills' => ['entertainer', 'host', 'performer']]);
+        try { $this->save($e, ['people' => [$ent => $nicole, $host => $ana], 'costumes' => [$c => ['unit_id' => Resource::where('code', 'ELSA-1')->value('id'), 'wearer_id' => $nicole]]], 1); $this->fail('The animador was also the character.'); }
+        catch (\App\Exceptions\RecordWriteRejected $x) { $this->assertStringContainsString('dos puestos', $x->getMessage()); }
+        $this->assertSame(1, $plan->version);
+    }
+
+    public function test_the_same_costume_is_offered_for_back_to_back_parties(): void
+    {
+        // Owner 2026-12-01: the same group takes the Rumi costume from the 3–5 pm party to the 7 pm one.
+        $a = $this->party('2026-11-07 13:00', elsa: true); // 13:00–15:00, breakdown until 15:30
+        $b = $this->party('2026-11-07 16:15', elsa: true); // setup from 15:45: 15 minutes later
+        $unit = Resource::where('code', 'ELSA-1')->value('id');
+        $cb = TeamSlots::for($b)['costumes'][0]['key'];
+        $this->save($b, ['people' => [], 'costumes' => [$cb => ['unit_id' => $unit, 'wearer_id' => null]]]);
+        $board = Livewire::test(\App\Filament\Pages\WeekendPlan::class)->instance()->board();
+        $partyA = collect($board['days'])->flatMap(fn ($d) => $d['parties'])->firstWhere('id', $a->id);
+        $this->assertArrayHasKey($unit, $partyA['costumes'][0]['units']);
+    }
+
+    public function test_the_owner_adds_and_removes_seats_for_a_custom_party(): void
+    {
+        // Owner 2026-12-01: corporate parties need as many people as the owner decides.
+        $e = $this->party('2026-11-07 11:00');
+        $page = Livewire::test(\App\Filament\Pages\WeekendPlan::class)->assertSee('Agregar persona')
+            ->set("addSkill.{$e->id}", 'host')->call('addSeat', $e->id)->call('addSeat', $e->id)
+            ->set("addSkill.{$e->id}", 'face_painter')->call('addSeat', $e->id);
+        $need = TeamSlots::for($e->fresh());
+        $this->assertSame(['Animador/a 1', 'Recreador/a 1', 'Recreador/a 2', 'Recreador/a 3', 'Pintacaritas 1'], array_column($need['people'], 'label'));
+        $page->assertSee('Recreador/a 3')->assertSee('Quitar puesto');
+        // The added seat is saved like any other.
+        $seats = array_column($need['people'], 'key');
+        $plan = $this->save($e->fresh(), ['people' => [$seats[0] => Resource::where('code', 'CESAR')->value('id'), $seats[3] => Resource::where('code', 'LUIS-PEREZ')->value('id')]]);
+        $this->assertSame(Resource::where('code', 'LUIS-PEREZ')->value('id'), collect($plan->slots)->firstWhere('key', $seats[3])['resource_id']);
+        // A seat with someone saved cannot be removed; an empty one can.
+        Livewire::test(\App\Filament\Pages\WeekendPlan::class)->call('removeSeat', $e->id, $seats[3])->call('removeSeat', $e->id, $seats[4]);
+        $this->assertCount(2, $e->fresh()->extra_team_seats);
+    }
 }

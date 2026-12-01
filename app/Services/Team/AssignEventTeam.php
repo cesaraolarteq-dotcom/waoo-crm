@@ -54,13 +54,14 @@ final class AssignEventTeam
             // Current reads after the unit locks: other parties' reservations of these people/costumes.
             ResourceReservation::whereIn('resource_id', $ids)->orderBy('id')->lockForUpdate()->get();
             $own = collect($plan?->reservation_ids ?? []);
-            $team = [];
+            $team = []; $hosts = []; $wearers = []; $filled = 0;
             foreach ($d['people'] as $seat => $id) {
                 if (! $id) continue; $p = $units[(int) $id];
                 RecordWriteRejected::unless($p->kind === 'staff' && in_array($people[$seat]['skill'], $p->skills ?? [], true), 422, $p->name.' no tiene la habilidad para '.$people[$seat]['label'].'.');
                 RecordWriteRejected::unless(TeamSlots::free($p, $event, [], 0, true), 409, $p->name.' ya tiene otra fiesta o un bloqueo a esa hora.');
                 RecordWriteRejected::unless(! in_array($p->id, $team, true), 422, $p->name.' está en dos puestos de la misma fiesta.');
-                $team[] = $p->id;
+                $team[] = $p->id; $filled++;
+                if ($people[$seat]['skill'] === 'host') $hosts[] = $p->id;
             }
             $compat = DB::table('costume_compatibilities')->whereIn('costume_id',$units->where('kind','costume')->keys())->sharedLock()->get(); $costumes = []; $selectedCostumes=[];
             foreach ($d['costumes'] as $seat => $c) {
@@ -76,13 +77,15 @@ final class AssignEventTeam
                     RecordWriteRejected::unless($unit !== null, 422, 'Elige primero el traje de '.$s['label'].'.');
                     RecordWriteRejected::unless($wearer->kind === 'staff' && CostumeWearers::allows($unit, $wearer, $characters->get((int) $unit->character_id), $compat), 422, $wearer->name.' no puede usar el traje '.$unit->name.'.');
                     RecordWriteRejected::unless(TeamSlots::free($wearer, $event, [], 0, true), 409, $wearer->name.' ya tiene otra fiesta o un bloqueo a esa hora.');
-                    RecordWriteRejected::unless(! in_array($wearer->id, $team, true), 422, $wearer->name.' está en dos puestos de la misma fiesta.');
-                    $team[] = $wearer->id;
+                    // Owner 2026-12-01: a recreadora can be the one who wears the character (one costume each).
+                    RecordWriteRejected::unless(! in_array($wearer->id, $wearers, true) && (! in_array($wearer->id, $team, true) || in_array($wearer->id, $hosts, true)), 422, $wearer->name.' está en dos puestos de la misma fiesta.');
+                    $wearers[] = $wearer->id; $filled++;
+                    if (! in_array($wearer->id, $team, true)) $team[] = $wearer->id;
                 }
                 $costumes[] = ['key' => $seat, 'character_id' => $s['character_id'], 'unit_id' => $unit?->id, 'wearer_id' => $wearer?->id];
             }
             // Partial planning remains possible. A full roster cannot silently omit a package-wide capability.
-            if (count($team) === count($need['people']) - count($skipped) + count($need['costumes'])) {
+            if ($filled === count($need['people']) - count($skipped) + count($need['costumes'])) {
                 $missing = \App\Support\CrewSkills::missing($need['team_skills'] ?? [], $units->whereIn('id', $team));
                 RecordWriteRejected::unless($missing === [], 422, 'Falta: '.collect($missing)->map(fn ($s) => \App\Filament\Support\Labels::label(\App\Filament\Support\Labels::SKILL, $s))->implode(', ').'.');
             }
