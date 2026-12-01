@@ -551,3 +551,4 @@ a.wdash-item:focus-visible{outline:0;box-shadow:var(--focus)}
 .waoo-package-margin select{min-height:44px}
 .waoo-package-margin h3{overflow-wrap:anywhere}
 @media (min-width:641px){.wtp-costume .wsp{grid-column:2}.wtp-add button{grid-column:2}} .wtp-add button{justify-self:start}
+.wsp.is-open{z-index:60} .wtp-card:has(.wsp.is-open){position:relative;z-index:5}

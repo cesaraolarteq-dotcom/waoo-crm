@@ -9,7 +9,7 @@
     })->values()->all();
     foreach (($extra ?? []) as $v => $t) $items[] = ['v' => (string) $v, 'n' => $t, 'i' => '', 's' => 'extra'];
 @endphp
-<div class="wsp" wire:key="wsp-{{ $model }}" x-data="{
+<div class="wsp" wire:key="wsp-{{ $model }}" :class="{ 'is-open': open }" x-data="{
         open: false, q: '', hi: 0, value: $wire.entangle(@js($model)).live,
         items: @js($items), placeholder: @js($placeholder ?? '— Elegir —'),
         get list() { const q = this.q.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); return q === '' ? this.items : this.items.filter(o => o.n.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').includes(q)); },
