@@ -20,9 +20,12 @@ final class AssignEventTeam
     public function execute(User $actor, int $eventId, array $input, string $key): EventTeamPlan
     {
         $actor = RecordActor::authorize($actor);
-        $d = RecordInput::validate($input, ['expected_plan_version' => 'required|integer|min:0', 'people' => 'present|array|max:50', 'people.*' => 'nullable|integer',
+        $d = RecordInput::validate($input, ['expected_plan_version' => 'required|integer|min:0', 'people' => 'present|array|max:50', 'people.*' => ['nullable', 'regex:/^(\d+|none)$/'],
             'costumes' => 'present|array|max:50', 'costumes.*.unit_id' => 'nullable|integer', 'costumes.*.wearer_id' => 'nullable|integer', 'driver' => 'nullable']);
         $scope = "owner:{$actor->id}:event:{$eventId}:team"; $hash = MutationKey::hash($d);
+        // Owner 2026-12-01: a seat can be left empty on purpose («Nadie»), e.g. a Star character who goes without a helper.
+        $skipped = array_keys(array_filter($d['people'], fn ($v) => $v === 'none'));
+        foreach ($skipped as $k) $d['people'][$k] = null;
         if ($saved = MutationKey::find($scope,$key,$hash)) return EventTeamPlan::findOrFail($saved->result_id);
         $selectedIds=collect($d['people'])->filter()->merge(collect($d['costumes'])->pluck('unit_id')->filter())
             ->merge(collect($d['costumes'])->pluck('wearer_id')->filter())->map(fn($id)=>(int)$id)->unique()->sort()->values()->all();
@@ -31,7 +34,7 @@ final class AssignEventTeam
         RecordWriteRejected::unless($selectedIds===[] || (filled($hint->address) && $hint->setup_minutes!==null && $hint->breakdown_minutes!==null),409,'Completa dirección, montaje y desmontaje antes de asignar el equipo.');
         $transfers=app(\App\Services\Changes\RescheduleTransfers::class);
         $proof=$transfers->prepare($hint,\Carbon\CarbonImmutable::instance($hint->starts_at)->utc(),$selectedIds);
-        return DB::transaction(function () use ($actor, $eventId, $d, $scope, $hash, $key, $transfers, $proof, $selectedIds) {
+        return DB::transaction(function () use ($actor, $eventId, $d, $scope, $hash, $key, $transfers, $proof, $selectedIds, $skipped) {
             \App\Services\Scheduling\DailyCapacity::lock();
             User::whereKey($actor->id)->lockForUpdate()->firstOrFail();RecordActor::authorize($actor);
             $event = Event::whereKey($eventId)->lockForUpdate()->firstOrFail();
@@ -41,7 +44,7 @@ final class AssignEventTeam
             RecordWriteRejected::unless(($plan?->version ?? 0) === (int) $d['expected_plan_version'], 409, 'Alguien cambió este equipo. Recarga la página.');
             $need = TeamSlots::for($event);
             $people = collect($need['people'])->keyBy('key'); $costumeSeats = collect($need['costumes'])->keyBy('key');
-            RecordWriteRejected::unless(array_diff(array_keys($d['people']), $people->keys()->all()) === [] && array_diff(array_keys($d['costumes']), $costumeSeats->keys()->all()) === [], 422, 'El paquete cambió. Recarga la página.');
+            RecordWriteRejected::unless(array_diff($skipped, $people->keys()->all()) === [] && array_diff(array_keys($d['people']), $people->keys()->all()) === [] && array_diff(array_keys($d['costumes']), $costumeSeats->keys()->all()) === [], 422, 'El paquete cambió. Recarga la página.');
             $ids = collect($d['people'])->filter()->merge(collect($d['costumes'])->pluck('unit_id')->filter())->merge(collect($d['costumes'])->pluck('wearer_id')->filter())
                 ->merge(is_numeric($d['driver'] ?? null) ? [(int) $d['driver']] : [])->map(fn ($i) => (int) $i)->unique()->sort()->values();
             $characterIds = Resource::whereIn('id', $ids)->where('kind', 'costume')->pluck('character_id')->filter()->unique()->sort()->values();
@@ -79,13 +82,17 @@ final class AssignEventTeam
                 $costumes[] = ['key' => $seat, 'character_id' => $s['character_id'], 'unit_id' => $unit?->id, 'wearer_id' => $wearer?->id];
             }
             // Partial planning remains possible. A full roster cannot silently omit a package-wide capability.
-            if (count($team) === count($need['people']) + count($need['costumes'])) {
+            if (count($team) === count($need['people']) - count($skipped) + count($need['costumes'])) {
                 $missing = \App\Support\CrewSkills::missing($need['team_skills'] ?? [], $units->whereIn('id', $team));
                 RecordWriteRejected::unless($missing === [], 422, 'Falta: '.collect($missing)->map(fn ($s) => \App\Filament\Support\Labels::label(\App\Filament\Support\Labels::SKILL, $s))->implode(', ').'.');
             }
             $external = ($d['driver'] ?? null) === 'external';
             $driver = is_numeric($d['driver'] ?? null) ? $units[(int) $d['driver']] : null;
-            if ($driver) RecordWriteRejected::unless(in_array($driver->id, $team, true) && MatchEventResources::driver($driver), 422, 'El conductor tiene que ser alguien del equipo que maneje.');
+            // Owner 2026-12-01: the driver can be someone outside the team (e.g. the owner drives the characters); they must drive and be free.
+            if ($driver) {
+                RecordWriteRejected::unless(MatchEventResources::driver($driver), 422, $driver->name.' no está marcado como conductor.');
+                if (! in_array($driver->id, $team, true)) RecordWriteRejected::unless(TeamSlots::free($driver, $event, [], 0, true), 409, $driver->name.' ya tiene otra fiesta o un bloqueo a esa hora.');
+            }
             if (! $driver && ! $external) {
                 $drivers = collect($team)->filter(fn ($id) => MatchEventResources::driver($units[$id]))->values();
                 if ($drivers->count() === 1) $driver = $units[$drivers->first()]; // only one driver on the team: it is that person
@@ -94,11 +101,12 @@ final class AssignEventTeam
             $transfers->assertFits($event,\Carbon\CarbonImmutable::instance($event->starts_at)->utc(),$proof,$selectedIds);
             ResourceReservation::whereIn('id', $own)->where('event_id', $event->id)->delete();
             $created = [];
-            foreach (array_unique([...$team, ...array_filter(array_column($costumes, 'unit_id'))]) as $id) {
+            foreach (array_unique([...$team, ...($driver ? [$driver->id] : []), ...array_filter(array_column($costumes, 'unit_id'))]) as $id) {
                 if (ResourceReservation::where('event_id', $event->id)->where('resource_id', $id)->exists()) continue;
                 $created[] = ResourceReservation::create(['event_id' => $event->id, 'resource_id' => $id, 'starts_at' => $event->starts_at, 'ends_at' => $event->ends_at])->id;
             }
-            $slots = $people->map(fn ($s) => [...$s, 'resource_id' => isset($d['people'][$s['key']]) && $d['people'][$s['key']] ? (int) $d['people'][$s['key']] : null])->values()->all();
+            $slots = $people->map(fn ($s) => [...$s, 'resource_id' => isset($d['people'][$s['key']]) && $d['people'][$s['key']] ? (int) $d['people'][$s['key']] : null,
+                ...(in_array($s['key'], $skipped, true) ? ['skipped' => true] : [])])->values()->all();
             $payload = ['event_id' => $event->id, 'slots' => $slots, 'costumes' => $costumes, 'driver' => $driver?->id, 'external' => $external];
             $before = $plan?->only(['slots', 'costumes', 'driver_resource_id', 'external_driver']) ?? [];
             $values = ['version' => ($plan?->version ?? 0) + 1, 'slots' => $slots, 'costumes' => $costumes, 'driver_resource_id' => $driver?->id, 'external_driver' => $external,

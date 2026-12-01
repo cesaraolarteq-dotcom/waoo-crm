@@ -285,4 +285,50 @@ class WeekendPlanTest extends TestCase
         $this->assertDatabaseCount('event_team_plans', 1);
         Livewire::test(\App\Filament\Pages\WeekendPlan::class)->assertSee('Alguien que pinte caritas');
     }
+
+    public function test_the_driver_can_be_someone_free_outside_the_team_and_is_reserved(): void
+    {
+        // Owner 2026-12-01: Nicole is the default driver, but César drives the characters himself.
+        $e = $this->party('2026-11-07 11:00', elsa: true);
+        $need = TeamSlots::for($e); [$ent, $host] = array_column($need['people'], 'key'); $c = $need['costumes'][0]['key'];
+        $cesar = Resource::where('code', 'CESAR')->value('id'); $maybeli = Resource::where('code', 'MAYBELI')->value('id');
+        $team = ['people' => [$ent => $maybeli, $host => Resource::where('code', 'LUIS-PEREZ')->value('id')],
+            'costumes' => [$c => ['unit_id' => Resource::where('code', 'ELSA-1')->value('id'), 'wearer_id' => Resource::where('code', 'NICOLE-HERNANDEZ')->value('id')]], 'driver' => $cesar];
+        $plan = $this->save($e, $team);
+        $this->assertSame($cesar, $plan->driver_resource_id);
+        $this->assertTrue(ResourceReservation::where('event_id', $e->id)->where('resource_id', $cesar)->exists());
+        // Someone who does not drive is refused.
+        try { $this->save($e, [...$team, 'driver' => Resource::where('code', 'LUIS-PEREZ')->value('id')], 1); $this->fail('A non-driver was accepted.'); }
+        catch (\App\Exceptions\RecordWriteRejected $x) { $this->assertStringContainsString('conductor', $x->getMessage()); }
+        // The board offers drivers outside the team.
+        Livewire::test(\App\Filament\Pages\WeekendPlan::class)->assertSee('(automático)', false)->assertSee('Conductor externo');
+    }
+
+    public function test_a_seat_can_be_left_empty_on_purpose_and_the_party_is_complete(): void
+    {
+        // Owner 2026-12-01: a Star character can go alone, without the recreadora.
+        $e = $this->party('2026-11-07 11:00', elsa: true);
+        $need = TeamSlots::for($e); [$ent, $host] = array_column($need['people'], 'key'); $c = $need['costumes'][0]['key'];
+        $plan = $this->save($e, ['people' => [$ent => Resource::where('code', 'CESAR')->value('id'), $host => 'none'],
+            'costumes' => [$c => ['unit_id' => Resource::where('code', 'ELSA-1')->value('id'), 'wearer_id' => Resource::where('code', 'ANA-RODRIGUEZ')->value('id')]]]);
+        $this->assertTrue(collect($plan->slots)->firstWhere('key', $host)['skipped']);
+        $this->assertSame('none', TeamSlots::current($e)['people'][$host]);
+        $this->assertSame(3, ResourceReservation::where('event_id', $e->id)->count()); // César, Ana, Elsa costume
+        Livewire::test(\App\Filament\Pages\WeekendPlan::class)->assertSee('Completo')->assertSee('Nadie (va sin recreador/a)');
+    }
+
+    public function test_a_custom_party_can_turn_off_face_painting(): void
+    {
+        $e = $this->party('2026-11-07 15:00');
+        $e->services()->sole()->forceFill(['requirements_snapshot' => [['kind' => 'staff', 'skill' => 'entertainer', 'quantity' => 1],
+            ['kind' => 'staff', 'skill' => 'host', 'quantity' => 1], ['kind' => 'equipment', 'equipment_kind' => 'face_kit', 'quantity' => 1]]])->save();
+        [$ent, $host] = array_column(TeamSlots::for($e)['people'], 'key');
+        $this->save($e, ['people' => [$ent => Resource::where('code', 'CESAR')->value('id')]]);
+        $page = Livewire::test(\App\Filament\Pages\WeekendPlan::class)->assertSee('Alguien que pinte caritas')->assertSee('Esta fiesta no lleva pintacaritas');
+        $page->call('setNoFacePaint', $e->id, true)->assertDontSee('Alguien que pinte caritas')->assertSee('Sin pintacaritas');
+        $this->assertSame([], TeamSlots::for($e->fresh())['team_skills']);
+        // A full crew without a painter now saves.
+        $this->save($e->fresh(), ['people' => [$ent => Resource::where('code', 'CESAR')->value('id'), $host => Resource::where('code', 'LUIS-PEREZ')->value('id')]], 1);
+        $this->assertDatabaseHas('audit_entries', ['action' => 'event.face_paint_rule']);
+    }
 }

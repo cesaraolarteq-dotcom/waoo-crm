@@ -22,7 +22,9 @@
                     <header>
                         <div><a href="{{ $p['url'] }}" class="wtp-title">{{ $p['title'] }}</a>
                             <div class="wtp-muted">{{ $p['time'] }}@if ($p['packages'] !== '' && ! str_contains($p['title'], $p['packages'])) · {{ $p['packages'] }}@endif @if ($p['place'] === '')· <span class="wtp-warn">Falta la dirección</span>@endif</div>
-                            @if ($p['gaps'])<div class="wtp-missing">Falta: {{ implode(', ', $p['gaps']) }}</div>@endif</div>
+                            @if ($p['gaps'])<div class="wtp-missing">Falta: {{ implode(', ', $p['gaps']) }}</div>@endif
+                            @if ($p['paint_gap'])<button type="button" class="wtp-rep" wire:click="setNoFacePaint({{ $p['id'] }}, true)">Esta fiesta no lleva pintacaritas</button>@endif
+                            @if ($p['no_face_paint'])<div class="wtp-note">Sin pintacaritas · <button type="button" class="wtp-rep" wire:click="setNoFacePaint({{ $p['id'] }}, false)">Deshacer</button></div>@endif</div>
                         <span @class(['wtp-chip', 'ok' => $p['missing'] === 0])>{{ $p['missing'] === 0 ? 'Completo' : 'Faltan '.$p['missing'] }}</span>
                     </header>
                     @foreach ($p['seats'] as $s)
@@ -30,6 +32,7 @@
                             <select wire:model.live="picks.{{ $p['id'] }}.people.{{ $s['key'] }}">
                                 <option value="">— Elegir —</option>
                                 @foreach ($s['options'] as $id => $name)<option value="{{ $id }}">{{ $name }}</option>@endforeach
+                                <option value="none">Nadie (va sin {{ mb_strtolower(preg_replace('/\s*\d+$/', '', $s['label'])) }})</option>
                             </select>
                             @if ($s['status'])<span class="wtp-ans {{ $s['status'][0] }}">{{ $s['status'][1] }}@if ($s['status'][0] === 'bad') <button type="button" class="wtp-rep" wire:click="replace({{ $p['id'] }}, '{{ $s['key'] }}')">Reemplazar</button>@endif</span>@endif
                         </label>
@@ -48,15 +51,12 @@
                         </div>
                     @endforeach
                     <label class="wtp-seat wtp-driver"><span>Conductor</span>
-                        @if ($p['auto_driver'] && ! ($picks[$p['id']]['driver'] ?? null))
-                            <b>{{ $p['auto_driver'] }}</b>
-                        @else
-                            <select wire:model.live="picks.{{ $p['id'] }}.driver">
-                                <option value="">{{ $p['drivers'] ? '— Elegir —' : ($p['team_empty'] ? 'Se elige al armar el equipo' : 'Nadie del equipo maneja') }}</option>
-                                @foreach ($p['drivers'] as $id => $name)<option value="{{ $id }}">{{ $name }}</option>@endforeach
-                                <option value="external">Conductor externo</option>
-                            </select>
-                        @endif
+                        <select wire:model.live="picks.{{ $p['id'] }}.driver">
+                            <option value="">{{ $p['auto_driver'] ? $p['auto_driver'].' (automático)' : ($p['drivers'] ? '— Elegir —' : ($p['team_empty'] ? 'Se elige al armar el equipo' : 'Nadie del equipo maneja')) }}</option>
+                            @foreach ($p['drivers'] as $id => $name)<option value="{{ $id }}">{{ $name }}</option>@endforeach
+                            @if ($p['other_drivers'])<optgroup label="Fuera del equipo">@foreach ($p['other_drivers'] as $id => $name)<option value="{{ $id }}">{{ $name }}</option>@endforeach</optgroup>@endif
+                            <option value="external">Conductor externo</option>
+                        </select>
                     </label>
                 </section>
             @endforeach

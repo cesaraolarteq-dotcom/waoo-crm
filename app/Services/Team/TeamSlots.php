@@ -45,6 +45,9 @@ final class TeamSlots
      */
     public static function teamSkills(Event $event): array
     {
+        // Owner 2026-12-01: a custom party marked «no lleva pintacaritas» needs nobody who paints faces.
+        if ($event->no_face_paint) return [];
+
         return \App\Support\CrewSkills::required($event->services()->get()->flatMap(fn ($s) => $s->requirements_snapshot ?? [])->all());
     }
 
@@ -77,7 +80,7 @@ final class TeamSlots
     public static function current(Event $e): array
     {
         $p = EventTeamPlan::where('event_id', $e->id)->first();
-        return ['people' => collect($p?->slots ?? [])->pluck('resource_id', 'key')->all(), 'costumes' => collect($p?->costumes ?? [])->keyBy('key')->all(),
+        return ['people' => collect($p?->slots ?? [])->mapWithKeys(fn ($s) => [$s['key'] => ($s['skipped'] ?? false) ? 'none' : ($s['resource_id'] ?? null)])->all(), 'costumes' => collect($p?->costumes ?? [])->keyBy('key')->all(),
             'driver' => $p?->external_driver ? 'external' : $p?->driver_resource_id, 'version' => $p?->version ?? 0];
     }
 }

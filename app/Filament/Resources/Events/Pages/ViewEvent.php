@@ -855,7 +855,7 @@ class ViewEvent extends Page
         $team = collect();
         if ($plan) {
             $names = Unit::whereIn('id', collect($plan->slots ?? [])->pluck('resource_id')->merge(collect($plan->costumes ?? [])->pluck('wearer_id'))->merge(collect($plan->costumes ?? [])->pluck('unit_id'))->push($plan->driver_resource_id)->filter())->pluck('name', 'id');
-            foreach ($plan->slots ?? [] as $slot) $team->push((object) ['seat' => $slot['label'] ?? 'Puesto', 'who' => $names[$slot['resource_id'] ?? 0] ?? 'Falta']);
+            foreach ($plan->slots ?? [] as $slot) $team->push((object) ['seat' => $slot['label'] ?? 'Puesto', 'who' => ($slot['skipped'] ?? false) ? 'Nadie (a propósito)' : ($names[$slot['resource_id'] ?? 0] ?? 'Falta')]);
             foreach ($plan->costumes ?? [] as $c) $team->push((object) ['seat' => \App\Models\Character::whereKey($c['character_id'] ?? 0)->value('name') ?? 'Personaje',
                 'who' => ($names[$c['wearer_id'] ?? 0] ?? 'Falta quién').(($c['unit_id'] ?? null) ? ' · '.($names[$c['unit_id']] ?? '') : '')]);
             $team->push((object) ['seat' => 'Conductor', 'who' => $plan->external_driver ? 'Conductor externo' : ($names[$plan->driver_resource_id ?? 0] ?? 'Falta')]);

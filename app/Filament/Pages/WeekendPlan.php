@@ -90,7 +90,7 @@ class WeekendPlan extends Page
         $s = app(SuggestWeekendTeams::class)->execute($this->events()->all());
         foreach ($s as $id => $team) {
             if (! isset($this->picks[$id])) continue;
-            foreach ($team['people'] as $seat => $person) if (array_key_exists($seat, $this->picks[$id]['people'])) $this->picks[$id]['people'][$seat] = $person;
+            foreach ($team['people'] as $seat => $person) if (array_key_exists($seat, $this->picks[$id]['people']) && $this->picks[$id]['people'][$seat] !== 'none') $this->picks[$id]['people'][$seat] = $person;
             foreach ($team['costumes'] as $seat => $c) if (array_key_exists($seat, $this->picks[$id]['costumes'])) $this->picks[$id]['costumes'][$seat] = $c;
             $this->picks[$id]['driver'] = $team['driver'] ?? null;
         }
@@ -104,10 +104,8 @@ class WeekendPlan extends Page
             if (! isset($this->picks[$e->id])) continue;
             try {
                 $pk = $this->picks[$e->id];
-                // A driver who is no longer on the team (replaced or changed) is dropped; the team's only driver is then chosen again.
-                $team = array_map('intval', array_filter([...array_values($pk['people']), ...array_column($pk['costumes'], 'wearer_id')]));
+                // The chosen driver may be on the team or not (owner 2026-12-01); the service checks they drive and are free.
                 $driver = $pk['driver'] ?: null;
-                if (is_numeric($driver) && ! in_array((int) $driver, $team, true)) $driver = null;
                 app(AssignEventTeam::class)->execute(Filament::auth()->user(), $e->id, ['expected_plan_version' => $this->versions[$e->id] ?? 0,
                     'people' => $pk['people'], 'costumes' => $pk['costumes'], 'driver' => $driver], $this->keys[$e->id]);
                 $ok++;
@@ -131,6 +129,17 @@ class WeekendPlan extends Page
         return ['weeks' => (int) floor($from->diffInDays($local->startOfDay()) / 7) + 1, 'label' => $local->locale('es')->translatedFormat('D j M')];
     }
 
+    /** Owner 2026-12-01: a custom party may not include face painting even if it was built on the Waoo package. */
+    public function setNoFacePaint(int $eventId, bool $off): void
+    {
+        $e = $this->events()->firstWhere('id', $eventId);
+        if (! $e || (bool) $e->no_face_paint === $off) return;
+        $before = ['no_face_paint' => (bool) $e->no_face_paint];
+        $e->forceFill(['no_face_paint' => $off])->save();
+        \App\Services\Audit::recordFor(Filament::auth()->user(), 'event.face_paint_rule', $e, $before, ['no_face_paint' => $off]);
+        Notification::make()->success()->title($off ? 'Esta fiesta no lleva pintacaritas' : 'Esta fiesta vuelve a pedir pintacaritas')->send();
+    }
+
     /** "Reemplazar": the best free person for that seat who is not already on the team (said yes first). The owner still saves. */
     public function replace(int $eventId, string $seat, bool $costume = false): void
     {
@@ -138,7 +147,7 @@ class WeekendPlan extends Page
         if (! $e || ! isset($this->picks[$eventId])) return;
         $p = $this->picks[$eventId];
         $current = (int) ($costume ? ($p['costumes'][$seat]['wearer_id'] ?? 0) : ($p['people'][$seat] ?? 0));
-        $team = array_map('intval', array_filter([...array_values($p['people']), ...array_column($p['costumes'], 'wearer_id')]));
+        $team = array_map('intval', array_filter([...array_values($p['people']), ...array_column($p['costumes'], 'wearer_id')], fn ($v) => $v && $v !== 'none'));
         $skill = $costume ? 'performer' : (collect(TeamSlots::for($e)['people'])->firstWhere('key', $seat)['skill'] ?? null);
         if (! $skill) return;
         $unit = $costume && ($p['costumes'][$seat]['unit_id'] ?? null) ? Resource::find($p['costumes'][$seat]['unit_id']) : null;
@@ -170,21 +179,24 @@ class WeekendPlan extends Page
             $free = $staff->filter(fn ($s) => TeamSlots::free($s, $e))->values();
             $sorted = $free->sortBy(fn ($r) => [$rank($r, $e), $r->name])->values();
             $answers = \App\Models\StaffJobAnswer::where('event_id', $e->id)->get()->filter(fn ($a) => $a->event_starts_at->equalTo($e->starts_at))->keyBy('resource_id');
-            $status = fn ($id) => $id ? (['yes' => ['ok', 'Confirmó'], 'no' => ['bad', 'No puede'.(($n = $answers[(int) $id]->note ?? null) ? ': '.$n : '')]][$answers[(int) $id]->answer ?? ''] ?? ['wait', 'Sin confirmar']) : null;
+            $status = fn ($id) => $id && $id !== 'none' ? (['yes' => ['ok', 'Confirmó'], 'no' => ['bad', 'No puede'.(($n = $answers[(int) $id]->note ?? null) ? ': '.$n : '')]][$answers[(int) $id]->answer ?? ''] ?? ['wait', 'Sin confirmar']) : null;
             $seats = collect($need['people'])->map(fn ($s) => [...$s, 'options' => $sorted->filter(fn ($r) => in_array($s['skill'], $r->skills ?? [], true))->mapWithKeys(fn ($r) => [$r->id => $label($r, $e)])->all(),
                 'status' => $status($p['people'][$s['key']] ?? null)])->all();
             $cos = collect($need['costumes'])->map(fn ($s) => [...$s, 'units' => $costumes->filter(fn ($u) => (int) $u->character_id === $s['character_id'] && TeamSlots::free($u, $e))->pluck('name', 'id')->all(),
                 'wearers' => $sorted->filter(fn ($r) => in_array('performer', $r->skills ?? [], true))->mapWithKeys(fn ($r) => [$r->id => $label($r, $e)])->all(),
                 'status' => $status($p['costumes'][$s['key']]['wearer_id'] ?? null)])->all();
-            $team = array_filter([...array_values($p['people']), ...array_column($p['costumes'], 'wearer_id')]);
+            $team = array_filter([...array_values($p['people']), ...array_column($p['costumes'], 'wearer_id')], fn ($v) => $v && $v !== 'none');
             $drivers = $staff->whereIn('id', $team)->filter(fn ($r) => MatchEventResources::driver($r))->pluck('name', 'id')->all();
+            // Owner 2026-12-01: anyone free who drives can be picked, even if not on the team (the team's driver stays the default).
+            $otherDrivers = $free->whereNotIn('id', $team)->filter(fn ($r) => MatchEventResources::driver($r))->pluck('name', 'id')->all();
+            $paintGap = in_array('face_painter', $need['team_skills'] ?? [], true) && $team !== [] && ! $staff->whereIn('id', $team)->contains(fn ($r) => in_array('face_painter', $r->skills ?? [], true));
             // Says what is missing, not just how many ("Recreador/a 1, Kuromi").
             $labels = collect($need['people'])->keyBy('key')->map(fn ($s) => $s['label'])->all() + collect($need['costumes'])->keyBy('key')->map(fn ($s) => $s['label'])->all();
             $gaps = [...array_map(fn ($k) => $labels[$k] ?? $k, array_keys(array_filter($p['people'], fn ($v) => ! $v))),
                 ...array_map(fn ($k) => $labels[$k] ?? $k, array_keys(array_filter($p['costumes'], fn ($c) => ! $c['wearer_id'] || ! $c['unit_id']))),
                 ...(($p['driver'] ?? null) || count($drivers) === 1 || $team === [] ? [] : ['Conductor']),
                 // Owner 2026-11-04: Waoo — one of the team paints faces (any seat, the animador included).
-                ...(in_array('face_painter', $need['team_skills'] ?? [], true) && $team !== [] && ! $staff->whereIn('id', $team)->contains(fn ($r) => in_array('face_painter', $r->skills ?? [], true)) ? ['Alguien que pinte caritas'] : [])];
+                ...($paintGap ? ['Alguien que pinte caritas'] : [])];
             $missing = count($gaps);
             $local = $e->starts_at->setTimezone('America/Chicago');
             $days[$local->toDateString()]['label'] ??= ucfirst($local->locale('es')->translatedFormat('l j \d\e F'));
@@ -192,7 +204,7 @@ class WeekendPlan extends Page
                 'no' => $staff->filter(fn ($r) => $answerOf($r->id, $e) === 'no')->count(), 'none' => $staff->filter(fn ($r) => $answerOf($r->id, $e) === null)->count()];
             $days[$local->toDateString()]['parties'][] = ['id' => $e->id, 'title' => $e->title, 'time' => $local->locale('es')->translatedFormat('g:i a').' – '.$e->ends_at->setTimezone('America/Chicago')->locale('es')->translatedFormat('g:i a'),
                 'place' => Str::limit((string) (\App\Support\ClientAddress::forEvent($e)[0] ?? ''), 48), 'packages' => $e->services->map(fn ($s) => \App\Models\ServiceVariant::whereKey($s->service_variant_id)->value('name'))->filter()->implode(' + '),
-                'seats' => $seats, 'costumes' => $cos, 'drivers' => $drivers, 'auto_driver' => count($drivers) === 1 ? reset($drivers) : null, 'missing' => $missing, 'gaps' => $gaps, 'team_empty' => $team === [],
+                'seats' => $seats, 'costumes' => $cos, 'drivers' => $drivers, 'other_drivers' => $otherDrivers, 'paint_gap' => $paintGap, 'no_face_paint' => (bool) $e->no_face_paint, 'auto_driver' => count($drivers) === 1 ? reset($drivers) : null, 'missing' => $missing, 'gaps' => $gaps, 'team_empty' => $team === [],
                 'url' => \App\Filament\Resources\Events\EventResource::getUrl('view', ['record' => $e])];
         }
         ksort($days);
