@@ -93,7 +93,8 @@ final class AssignEventTeam
             $driver = is_numeric($d['driver'] ?? null) ? $units[(int) $d['driver']] : null;
             // Owner 2026-12-01: the driver can be someone outside the team (e.g. the owner drives the characters); they must drive and be free.
             if ($driver) {
-                RecordWriteRejected::unless(MatchEventResources::driver($driver), 422, $driver->name.' no está marcado como conductor.');
+                // Owner 2026-12-01: someone on the team who goes alone (e.g. Tanya) may drive herself there without being a usual driver.
+                RecordWriteRejected::unless(MatchEventResources::driver($driver) || in_array($driver->id, $team, true), 422, $driver->name.' no está marcado como conductor.');
                 if (! in_array($driver->id, $team, true)) RecordWriteRejected::unless(TeamSlots::free($driver, $event, [], 0, true), 409, $driver->name.' ya tiene otra fiesta o un bloqueo a esa hora.');
             }
             if (! $driver && ! $external) {

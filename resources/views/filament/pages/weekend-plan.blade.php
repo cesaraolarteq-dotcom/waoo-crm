@@ -28,15 +28,12 @@
                         <span @class(['wtp-chip', 'ok' => $p['missing'] === 0])>{{ $p['missing'] === 0 ? 'Completo' : 'Faltan '.$p['missing'] }}</span>
                     </header>
                     @foreach ($p['seats'] as $s)
-                        <label class="wtp-seat"><span>{{ $s['label'] }}</span>
-                            <select wire:model.live="picks.{{ $p['id'] }}.people.{{ $s['key'] }}">
-                                <option value="">— Elegir —</option>
-                                @foreach ($s['options'] as $id => $name)<option value="{{ $id }}">{{ $name }}</option>@endforeach
-                                <option value="none">Nadie (va sin {{ mb_strtolower(preg_replace('/\s*\d+$/', '', $s['label'])) }})</option>
-                            </select>
+                        <div class="wtp-seat"><span>{{ $s['label'] }}</span>
+                            @include('filament.pages.partials.staff-picker', ['model' => "picks.{$p['id']}.people.{$s['key']}", 'options' => $s['options'], 'label' => $s['label'],
+                                'extra' => ['none' => 'Nadie (va sin '.mb_strtolower(preg_replace('/\s*\d+$/', '', $s['label'])).')']])
                             @if ($s['status'])<span class="wtp-ans {{ $s['status'][0] }}">{{ $s['status'][1] }}@if ($s['status'][0] === 'bad') <button type="button" class="wtp-rep" wire:click="replace({{ $p['id'] }}, '{{ $s['key'] }}')">Reemplazar</button>@endif</span>@endif
                             @if ($s['added'] ?? false)<button type="button" class="wtp-rep" wire:click="removeSeat({{ $p['id'] }}, '{{ $s['key'] }}')">Quitar puesto</button>@endif
-                        </label>
+                        </div>
                     @endforeach
                     @foreach ($p['costumes'] as $c)
                         <div class="wtp-seat wtp-costume"><span>{{ $c['label'] }}</span>
@@ -44,10 +41,7 @@
                                 <option value="">Traje…</option>
                                 @foreach ($c['units'] as $id => $name)<option value="{{ $id }}">{{ $name }}</option>@endforeach
                             </select>
-                            <select wire:model.live="picks.{{ $p['id'] }}.costumes.{{ $c['key'] }}.wearer_id" aria-label="Quién usa {{ $c['label'] }}">
-                                <option value="">Quién lo usa…</option>
-                                @foreach ($c['wearers'] as $id => $name)<option value="{{ $id }}">{{ $name }}</option>@endforeach
-                            </select>
+                            @include('filament.pages.partials.staff-picker', ['model' => "picks.{$p['id']}.costumes.{$c['key']}.wearer_id", 'options' => $c['wearers'], 'placeholder' => 'Quién lo usa…', 'label' => 'Quién usa '.$c['label']])
                             @if ($c['status'])<span class="wtp-ans {{ $c['status'][0] }}">{{ $c['status'][1] }}@if ($c['status'][0] === 'bad') <button type="button" class="wtp-rep" wire:click="replace({{ $p['id'] }}, '{{ $c['key'] }}', true)">Reemplazar</button>@endif</span>@endif
                         </div>
                     @endforeach
@@ -59,6 +53,7 @@
                         <select wire:model.live="picks.{{ $p['id'] }}.driver">
                             <option value="">{{ $p['auto_driver'] ? $p['auto_driver'].' (automático)' : ($p['drivers'] ? '— Elegir —' : ($p['team_empty'] ? 'Se elige al armar el equipo' : 'Nadie del equipo maneja')) }}</option>
                             @foreach ($p['drivers'] as $id => $name)<option value="{{ $id }}">{{ $name }}</option>@endforeach
+                            @if ($p['team_non_drivers'])<optgroup label="Del equipo · no suele manejar">@foreach ($p['team_non_drivers'] as $id => $name)<option value="{{ $id }}">{{ $name }}</option>@endforeach</optgroup>@endif
                             @if ($p['other_drivers'])<optgroup label="Fuera del equipo">@foreach ($p['other_drivers'] as $id => $name)<option value="{{ $id }}">{{ $name }}</option>@endforeach</optgroup>@endif
                             <option value="external">Conductor externo</option>
                         </select>

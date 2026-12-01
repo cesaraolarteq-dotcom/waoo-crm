@@ -20,7 +20,14 @@ final class TeamSlots
         $people = []; $costumes = []; $driver = false; $count = [];
         foreach ($event->services()->orderBy('id')->get() as $service) {
             $paired=collect($service->requirements_snapshot ?? [])->where('kind','costume')->sum('quantity');
-            foreach ((array) $service->requirements_snapshot as $r => $req) {
+            $snap = array_values((array) $service->requirements_snapshot);
+            foreach ($snap as $r => $req) {
+                // Owner 2026-12-01: the team is the package's (1 animador + 2 recreadoras). A character adds only its costume seat:
+                // a wig character is one extra person who only wears it; a head or KPOP character can be a recreadora. The catalog's
+                // per-character «host» line (costume, performer, host) is not one more recreadora on the board.
+                if ($req['kind'] === 'staff' && ($req['skill'] ?? null) === 'host' && $r >= 2
+                    && ($snap[$r - 1]['kind'] ?? null) === 'staff' && in_array($snap[$r - 1]['skill'] ?? null, ['performer', 'performer_wig'], true)
+                    && ($snap[$r - 2]['kind'] ?? null) === 'costume') continue;
                 for ($i = 0; $i < (int) ($req['quantity'] ?? 0); $i++) {
                     $key = $service->id.'-'.$r.'-'.$i;
                     if ($req['kind'] === 'staff' && ($req['skill'] ?? null) === 'driver') { $driver = true; continue; }

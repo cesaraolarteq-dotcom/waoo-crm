@@ -220,6 +220,8 @@ class WeekendPlan extends Page
             $drivers = $staff->whereIn('id', $team)->filter(fn ($r) => MatchEventResources::driver($r))->pluck('name', 'id')->all();
             // Owner 2026-12-01: anyone free who drives can be picked, even if not on the team (the team's driver stays the default).
             $otherDrivers = $free->whereNotIn('id', $team)->filter(fn ($r) => MatchEventResources::driver($r))->pluck('name', 'id')->all();
+            // Owner 2026-12-01: someone on the team who does not usually drive can still go on their own (only when the owner picks it).
+            $teamNonDrivers = $staff->whereIn('id', $team)->reject(fn ($r) => MatchEventResources::driver($r))->pluck('name', 'id')->all();
             $paintGap = in_array('face_painter', $need['team_skills'] ?? [], true) && $team !== [] && ! $staff->whereIn('id', $team)->contains(fn ($r) => in_array('face_painter', $r->skills ?? [], true));
             // Says what is missing, not just how many ("Recreador/a 1, Kuromi").
             $labels = collect($need['people'])->keyBy('key')->map(fn ($s) => $s['label'])->all() + collect($need['costumes'])->keyBy('key')->map(fn ($s) => $s['label'])->all();
@@ -235,7 +237,7 @@ class WeekendPlan extends Page
                 'no' => $staff->filter(fn ($r) => $answerOf($r->id, $e) === 'no')->count(), 'none' => $staff->filter(fn ($r) => $answerOf($r->id, $e) === null)->count()];
             $days[$local->toDateString()]['parties'][] = ['id' => $e->id, 'title' => $e->title, 'time' => $local->locale('es')->translatedFormat('g:i a').' – '.$e->ends_at->setTimezone('America/Chicago')->locale('es')->translatedFormat('g:i a'),
                 'place' => Str::limit((string) (\App\Support\ClientAddress::forEvent($e)[0] ?? ''), 48), 'packages' => $e->services->map(fn ($s) => \App\Models\ServiceVariant::whereKey($s->service_variant_id)->value('name'))->filter()->implode(' + '),
-                'seats' => $seats, 'costumes' => $cos, 'drivers' => $drivers, 'other_drivers' => $otherDrivers, 'paint_gap' => $paintGap, 'no_face_paint' => (bool) $e->no_face_paint, 'auto_driver' => count($drivers) === 1 ? reset($drivers) : null, 'missing' => $missing, 'gaps' => $gaps, 'team_empty' => $team === [],
+                'seats' => $seats, 'costumes' => $cos, 'drivers' => $drivers, 'other_drivers' => $otherDrivers, 'team_non_drivers' => $teamNonDrivers, 'paint_gap' => $paintGap, 'no_face_paint' => (bool) $e->no_face_paint, 'auto_driver' => count($drivers) === 1 ? reset($drivers) : null, 'missing' => $missing, 'gaps' => $gaps, 'team_empty' => $team === [],
                 'url' => \App\Filament\Resources\Events\EventResource::getUrl('view', ['record' => $e])];
         }
         ksort($days);

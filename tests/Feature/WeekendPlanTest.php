@@ -297,8 +297,12 @@ class WeekendPlanTest extends TestCase
         $plan = $this->save($e, $team);
         $this->assertSame($cesar, $plan->driver_resource_id);
         $this->assertTrue(ResourceReservation::where('event_id', $e->id)->where('resource_id', $cesar)->exists());
-        // Someone who does not drive is refused.
-        try { $this->save($e, [...$team, 'driver' => Resource::where('code', 'LUIS-PEREZ')->value('id')], 1); $this->fail('A non-driver was accepted.'); }
+        // Someone on the team who does not usually drive can go on her own (owner picks her).
+        $this->assertSame(Resource::where('code', 'NICOLE-HERNANDEZ')->value('id'), $this->save($e, [...$team, 'driver' => Resource::where('code', 'NICOLE-HERNANDEZ')->value('id')], 1)->driver_resource_id);
+        Livewire::test(\App\Filament\Pages\WeekendPlan::class)->assertSee('no suele manejar');
+        $team['driver'] = $cesar; $this->save($e, $team, 2);
+        // Someone outside the team who does not drive is refused.
+        try { $this->save($e, [...$team, 'driver' => Resource::where('code', 'ANA-RODRIGUEZ')->value('id')], 3); $this->fail('A non-driver was accepted.'); }
         catch (\App\Exceptions\RecordWriteRejected $x) { $this->assertStringContainsString('conductor', $x->getMessage()); }
         // The board offers drivers outside the team.
         Livewire::test(\App\Filament\Pages\WeekendPlan::class)->assertSee('(automático)', false)->assertSee('Conductor externo');
@@ -314,7 +318,7 @@ class WeekendPlanTest extends TestCase
         $this->assertTrue(collect($plan->slots)->firstWhere('key', $host)['skipped']);
         $this->assertSame('none', TeamSlots::current($e)['people'][$host]);
         $this->assertSame(3, ResourceReservation::where('event_id', $e->id)->count()); // César, Ana, Elsa costume
-        Livewire::test(\App\Filament\Pages\WeekendPlan::class)->assertSee('Completo')->assertSee('Nadie (va sin recreador/a)');
+        Livewire::test(\App\Filament\Pages\WeekendPlan::class)->assertSee('Completo')->assertSee('Nadie (va sin recreador', false);
     }
 
     public function test_a_custom_party_can_turn_off_face_painting(): void
@@ -379,5 +383,17 @@ class WeekendPlanTest extends TestCase
         // A seat with someone saved cannot be removed; an empty one can.
         Livewire::test(\App\Filament\Pages\WeekendPlan::class)->call('removeSeat', $e->id, $seats[3])->call('removeSeat', $e->id, $seats[4]);
         $this->assertCount(2, $e->fresh()->extra_team_seats);
+    }
+
+    public function test_a_wig_character_adds_only_its_costume_seat_not_another_recreadora(): void
+    {
+        // Owner 2026-12-01: Waoo with Elsa + Anna (wig) + Olaf (head) = 1 animador + 2 recreadoras + 3 character seats.
+        $e = $this->party('2026-11-07 15:00', elsa: true);
+        $e->services()->sole()->forceFill(['requirements_snapshot' => [['kind' => 'staff', 'skill' => 'entertainer', 'quantity' => 1], ['kind' => 'staff', 'skill' => 'host', 'quantity' => 2],
+            ['kind' => 'costume', 'character_id' => $this->elsa->id, 'quantity' => 1], ['kind' => 'staff', 'skill' => 'performer', 'quantity' => 1], ['kind' => 'staff', 'skill' => 'host', 'quantity' => 1],
+            ['kind' => 'costume', 'character_id' => $this->elsa->id, 'quantity' => 1], ['kind' => 'staff', 'skill' => 'performer', 'quantity' => 1]]])->save();
+        $need = TeamSlots::for($e->fresh());
+        $this->assertSame(['Animador/a 1', 'Recreador/a 1', 'Recreador/a 2'], array_column($need['people'], 'label'));
+        $this->assertCount(2, $need['costumes']);
     }
 }
