@@ -78,4 +78,23 @@ class StaffLinksPageTest extends TestCase
         $this->app['env'] = 'staging';
         $this->get('/admin/staff-enlaces')->assertForbidden();
     }
+
+    public function test_shorten_all_gives_long_links_a_new_8_character_one(): void
+    {
+        config(['waoo.sandbox_staff' => true]);
+        $res = \App\Models\Resource::create(['code' => 'LNK-2', 'name' => 'Fixture Long', 'kind' => 'staff', 'status' => 'active', 'skills' => ['host']]);
+        $page = Livewire::test(StaffLinks::class)->callAction('configure', ['locale' => 'es', 'phone' => '(713) 555-0101', 'active' => true], ['resource' => $res->id]);
+        $staffId = \App\Models\StaffIdentity::where('resource_id', $res->id)->value('id');
+        $page->callAction('issue', arguments: ['staff' => $staffId]);
+        // Make it an old-style 43-character link.
+        $g = \App\Models\StaffAccessGrant::where('active_staff_id', $staffId)->sole(); $long = \App\Services\Staff\StaffGuard::token();
+        $g->forceFill(['token_hash' => hash('sha256', $long), 'encrypted_token' => \Illuminate\Support\Facades\Crypt::encryptString(json_encode(['grant_id' => $g->id, 'staff_id' => $staffId, 'token' => $long]))])->save();
+        Livewire::test(StaffLinks::class)->callAction('shortenAll')->assertNotified('1 enlaces acortados');
+        $new = \App\Models\StaffAccessGrant::where('active_staff_id', $staffId)->sole();
+        $this->assertNotSame($g->id, $new->id);
+        $link = \App\Services\Staff\StaffGuard::envelope($new, \App\Models\StaffIdentity::find($staffId))['link'];
+        $this->assertMatchesRegularExpression('~/s#[A-Za-z0-9]{8}$~', $link);
+        // Already short: nothing to do.
+        Livewire::test(StaffLinks::class)->callAction('shortenAll')->assertNotified('0 enlaces acortados');
+    }
 }
