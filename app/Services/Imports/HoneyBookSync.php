@@ -77,7 +77,16 @@ final class HoneyBookSync
             if (($r['characters'] ?? '') === '') $r['characters'] = $this->guessCharacters((string) ($r['project_name'] ?? ''));
             return $r;
         }
-        $changed = array_values(array_filter(self::PARTY_FIELDS, fn ($f) => trim((string) ($r[$f] ?? '')) !== trim((string) ($snapshot[$f] ?? ''))));
+        // Characters are compared as a set of catalog names (a blank HoneyBook field is guessed from the name, as on import).
+        if (trim((string) ($r['characters'] ?? '')) === '') $r['characters'] = $this->guessCharacters((string) ($r['project_name'] ?? ''));
+        $changed = array_values(array_filter(self::PARTY_FIELDS, fn ($f) => $f === 'characters'
+            ? $this->characterSet((string) ($r[$f] ?? '')) !== $this->characterSet((string) ($snapshot[$f] ?? ''))
+            : trim((string) ($r[$f] ?? '')) !== trim((string) ($snapshot[$f] ?? ''))));
+        // Owner 2026-12-01: a time change on the same day is applied by the 12-hour sync (HoneyBook rules until the switch).
+        if ($changed !== [] && array_diff($changed, ['start_time', 'end_time']) === []) {
+            $event = Event::find($link->event_id);
+            if ($event && $this->applyTime($event, $r, (string) $snapshot['project_name'])) $changed = [];
+        }
         if ($changed !== []) {
             $labels = ['event_date' => 'fecha', 'start_time' => 'hora de inicio', 'end_time' => 'hora de fin', 'event_address' => 'dirección', 'event_zip' => 'código postal',
                 'services' => 'servicios', 'characters' => 'personajes', 'package_total' => 'precio del paquete', 'travel_fee' => 'transporte', 'discount' => 'descuento', 'total' => 'total', 'status' => 'estado'];
@@ -196,6 +205,42 @@ final class HoneyBookSync
         }
         $headers = $parsed['headers'];
         return [$headers, array_map(fn ($row) => array_combine($headers, $row['cells']), $parsed['rows'])];
+    }
+
+    /** @return list<string> lower-case catalog names, sorted (aliases like «Ana» → «anna»). */
+    private function characterSet(string $text): array
+    {
+        $parts = preg_split('/\s*(?:,|&|\+|\/|\by\b|\band\b)\s*/iu', mb_strtolower(trim($text))) ?: [];
+        $out = [];
+        foreach ($parts as $p) {
+            $p = trim($p); if ($p === '') continue;
+            foreach (preg_split('/\s*,\s*/', mb_strtolower(self::CHARACTER_ALIASES[$p] ?? $p)) as $n) $out[] = $n;
+        }
+        $out = array_values(array_unique($out)); sort($out);
+        return $out;
+    }
+
+    /** Same-day time change from HoneyBook: move the party and what it reserved; the team is kept (the board shows any clash). */
+    private function applyTime(Event $event, array $r, string $name): bool
+    {
+        $tz = 'America/Chicago';
+        if (! preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/D', (string) ($r['start_time'] ?? '')) || ! preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/D', (string) ($r['end_time'] ?? ''))) return false;
+        $day = $event->starts_at->setTimezone($tz)->toDateString();
+        $start = CarbonImmutable::parse($day.' '.$r['start_time'], $tz)->utc(); $end = CarbonImmutable::parse($day.' '.$r['end_time'], $tz)->utc();
+        if ($end->lessThanOrEqualTo($start) || $event->status === 'cancelled' || $event->ends_at->isPast()) return false;
+        if ($event->starts_at->equalTo($start) && $event->ends_at->equalTo($end)) return true; // already applied
+        $f = fn ($t) => CarbonImmutable::instance($t)->setTimezone($tz)->locale('es')->translatedFormat('g:i a');
+        $before = $f($event->starts_at).' – '.$f($event->ends_at);
+        \Illuminate\Support\Facades\DB::transaction(function () use ($event, $start, $end) {
+            $locked = Event::whereKey($event->id)->lockForUpdate()->firstOrFail();
+            $prev = ['starts_at' => $locked->starts_at->toIso8601String(), 'ends_at' => $locked->ends_at->toIso8601String()];
+            $locked->forceFill(['starts_at' => $start, 'ends_at' => $end])->save();
+            ResourceReservation::where('event_id', $locked->id)->update(['starts_at' => $start, 'ends_at' => $end]);
+            \App\Services\Audit::recordFor(auth()->user(), 'event.honeybook_time_synced', $locked, $prev, ['starts_at' => $start->toIso8601String(), 'ends_at' => $end->toIso8601String()]);
+        });
+        $this->counts['time_updated'] = ($this->counts['time_updated'] ?? 0) + 1;
+        $this->done('time_updated', $name, $day, 'Hora actualizada desde HoneyBook: '.$before.' → '.$f($start).' – '.$f($end).'. Revisa el equipo en «Planear el fin de semana».');
+        return true;
     }
 
     private function review(string $project, string $date, string $detail): void

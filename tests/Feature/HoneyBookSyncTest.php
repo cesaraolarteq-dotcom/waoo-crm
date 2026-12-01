@@ -48,4 +48,28 @@ class HoneyBookSyncTest extends TestCase
         $this->send($this->secret, $csv)->assertOk()->assertJsonPath('status', 'review')->assertJsonPath('counts.review', 1);
         $this->assertDatabaseCount('events', 0);
     }
+
+    public function test_a_same_day_time_change_moves_the_party_and_its_reservations(): void
+    {
+        // Owner 2026-12-01: Elsa/Anna/Olaf moved 4:00–7:00 → 3:30–6:30 in HoneyBook; the 12-hour sync applies it.
+        $owner = \App\Models\User::factory()->create(['role' => 'owner_admin', 'active' => true]); $this->actingAs($owner);
+        $c = \App\Models\Customer::create(['name' => 'Jennifer López', 'locale' => 'en']);
+        $s = \Carbon\CarbonImmutable::parse('2030-12-07 16:00', 'America/Chicago')->utc();
+        $e = \App\Models\Event::create(['customer_id' => $c->id, 'title' => 'Waoo Elsa', 'starts_at' => $s, 'ends_at' => $s->addHours(3), 'timezone' => 'America/Chicago', 'address' => '1 Main St', 'setup_minutes' => 15, 'breakdown_minutes' => 15, 'travel_fee_cents' => 0]);
+        $e->status = 'capacity_reserved'; $e->save();
+        $unit = \App\Models\Resource::create(['code' => 'X1', 'name' => 'Ana', 'kind' => 'staff', 'status' => 'active', 'skills' => ['host']]);
+        \App\Models\ResourceReservation::create(['event_id' => $e->id, 'resource_id' => $unit->id, 'starts_at' => $e->starts_at, 'ends_at' => $e->ends_at]);
+        $sync = app(\App\Services\Imports\HoneyBookSync::class);
+        $apply = (new \ReflectionClass($sync))->getMethod('applyTime');
+        $this->assertTrue($apply->invoke($sync, $e, ['start_time' => '15:30', 'end_time' => '18:30'], 'Waoo Elsa'));
+        $e->refresh();
+        $this->assertSame('15:30', $e->starts_at->setTimezone('America/Chicago')->format('H:i'));
+        $this->assertSame('18:30', $e->ends_at->setTimezone('America/Chicago')->format('H:i'));
+        $this->assertTrue(\App\Models\ResourceReservation::where('event_id', $e->id)->first()->starts_at->equalTo($e->starts_at));
+        $this->assertDatabaseHas('audit_entries', ['action' => 'event.honeybook_time_synced']);
+        $this->assertTrue($apply->invoke($sync, $e, ['start_time' => '15:30', 'end_time' => '18:30'], 'Waoo Elsa')); // next sync: already applied
+        $this->assertFalse($apply->invoke($sync, $e, ['start_time' => '18:30', 'end_time' => '15:30'], 'Waoo Elsa')); // nonsense stays for review
+        $set = (new \ReflectionClass($sync))->getMethod('characterSet');
+        $this->assertSame($set->invoke($sync, 'Elsa, Anna, Olaf'), $set->invoke($sync, 'Olaf & Elsa y Ana'));
+    }
 }
