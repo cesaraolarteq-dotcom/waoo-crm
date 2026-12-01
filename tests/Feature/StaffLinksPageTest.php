@@ -59,7 +59,7 @@ class StaffLinksPageTest extends TestCase
             ->callAction('configure', ['locale' => 'en', 'phone' => '(713) 555-0100', 'active' => true], ['resource' => $res->id])->assertNotified('Datos guardados')
             ->assertDontSee('Staff sin configurar')->assertSee('Sin enlace');
         $staffId = \App\Models\StaffIdentity::where('resource_id', $res->id)->value('id');
-        $page->callAction('issue', arguments: ['staff' => $staffId])->assertSee('Enlace de Fixture Person')->assertSee('/staff#')
+        $page->callAction('issue', arguments: ['staff' => $staffId])->assertSee('Enlace de Fixture Person')->assertSee('/s#')
             ->assertSee('Abrir WhatsApp con el mensaje')->assertSee('Enlace activo');
         $this->assertSame('(713) 555-0100', $page->get('newLink')['phone'], 'owner-only phone from the envelope prefills WhatsApp');
         $first = $page->get('newLink')['url'];

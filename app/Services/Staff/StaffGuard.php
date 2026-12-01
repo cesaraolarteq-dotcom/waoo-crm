@@ -52,9 +52,17 @@ final class StaffGuard
         $grant->fill(['revoked_at'=>now(),'active_staff_id'=>null,'encrypted_token'=>null,'version'=>$grant->version+1])->save();
     }
     public static function token(): string { return rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '='); }
+    /** Owner 2026-12-01: «the shorter the better»: 8 letters/digits (~47 bits) for the staff link; /staff/session is throttled per IP. Old 43-character links keep working. */
+    public const LINK_TOKEN = '/^([A-Za-z0-9]{8}|[A-Za-z0-9_-]{43})$/D';
+    public static function linkToken(): string
+    {
+        $abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'; $t = '';
+        for ($i = 0; $i < 8; $i++) $t .= $abc[random_int(0, 61)];
+        return $t;
+    }
     public static function create(StaffIdentity $identity, User $actor): StaffAccessGrant
     {
-        $token = self::token();
+        do { $token = self::linkToken(); } while (StaffAccessGrant::where('token_hash', hash('sha256', $token))->exists());
         $grant = StaffAccessGrant::create(['staff_identity_id'=>$identity->id,'active_staff_id'=>$identity->id,'token_hash'=>hash('sha256',$token),'created_by'=>$actor->id]);
         $grant->encrypted_token = Crypt::encryptString(json_encode(['grant_id'=>$grant->id,'staff_id'=>$identity->id,'token'=>$token], JSON_THROW_ON_ERROR));
         $grant->save();
@@ -67,10 +75,10 @@ final class StaffGuard
             $sealed = json_decode(Crypt::decryptString($grant->encrypted_token), true, flags: JSON_THROW_ON_ERROR);
             $token = $sealed['token'] ?? null;
             if (($sealed['grant_id']??null) !== $grant->id || ($sealed['staff_id']??null) !== $identity->id
-                || !is_string($token) || !preg_match('/^[A-Za-z0-9_-]{43}$/D',$token) || !hash_equals($grant->token_hash,hash('sha256',$token))) throw new \RuntimeException();
+                || !is_string($token) || !preg_match(self::LINK_TOKEN,$token) || !hash_equals($grant->token_hash,hash('sha256',$token))) throw new \RuntimeException();
         } catch (\Throwable) { throw new RecordWriteRejected(409, 'No se puede recuperar este enlace. Cámbialo explícitamente.'); }
         return ['staff_id'=>$identity->id,'version'=>$identity->version,'grant'=>['id'=>$grant->id,'version'=>$grant->version],
-            'link'=>Sandbox::origin().'/staff#'.$token,'phone'=>$identity->phone];
+            'link'=>Sandbox::origin().'/s#'.$token,'phone'=>$identity->phone];
     }
     public static function disableResource(Resource $resource): void
     {
