@@ -89,7 +89,9 @@ class StaffAnswersTest extends TestCase
         $cookie = $this->login($this->id('MARIA-GONZALEZ'));
         $this->withCookie(StaffContext::COOKIE, $cookie)->get('/staff')->assertOk()->assertSee('¿Confirmas esta fiesta?')->assertSee('Confirmo');
         $this->withoutMiddleware(ValidateCsrfToken::class);
-        $this->withCookie(StaffContext::COOKIE, $cookie)->post('/staff/respuesta', ['event_id' => $sat->id, 'answer' => 'no', 'note' => 'Tengo examen'])->assertRedirect('/staff');
+        // Owner 2026-12-01: the no-referrer staff page makes the browser send «Origin: null»; a foreign origin is still refused.
+        $this->withCookie(StaffContext::COOKIE, $cookie)->withHeader('Origin', 'https://evil.invalid')->post('/staff/respuesta', ['event_id' => $sat->id, 'answer' => 'no'])->assertForbidden();
+        $this->withCookie(StaffContext::COOKIE, $cookie)->withHeader('Origin', 'null')->post('/staff/respuesta', ['event_id' => $sat->id, 'answer' => 'no', 'note' => 'Tengo examen'])->assertRedirect('/staff');
         $this->withCookie(StaffContext::COOKIE, $cookie)->get('/staff')->assertSee('Dijiste que no puedes');
         // Someone not on the team cannot answer for that party.
         $other = $this->login($this->id('SOFIA-MENDEZ'));

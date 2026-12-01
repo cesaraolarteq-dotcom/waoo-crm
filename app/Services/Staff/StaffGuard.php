@@ -21,7 +21,9 @@ final class StaffGuard
         if (!$r->isMethodSafe() && $r->headers->has('Origin')) {
             $parts=parse_url(Sandbox::origin());
             $origin=$parts['scheme'].'://'.$parts['host'].(isset($parts['port'])?':'.$parts['port']:'');
-            abort_unless($r->header('Origin')===$origin,403);
+            // Owner 2026-12-01 (403 on «Confirmo»): the staff page is no-referrer, so browsers send «Origin: null» on its own forms.
+            // Those posts still need the CSRF token and the SameSite=strict staff cookie; a real foreign origin is refused.
+            abort_unless(in_array($r->header('Origin'),[$origin,'null'],true),403);
         }
         abort_unless(app()->environment(['local','testing']) || ($r->isSecure() && config('session.secure') === true), 403);
     }
