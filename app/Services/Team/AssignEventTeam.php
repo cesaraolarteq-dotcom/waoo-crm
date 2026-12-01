@@ -70,6 +70,7 @@ final class AssignEventTeam
                 $team[] = $p->id; $filled++;
                 if ($people[$seat]['skill'] === 'host') $hosts[] = $p->id;
             }
+            $costumeMoves = [];
             $compat = DB::table('costume_compatibilities')->whereIn('costume_id',$units->where('kind','costume')->keys())->sharedLock()->get(); $costumes = []; $selectedCostumes=[];
             foreach ($d['costumes'] as $seat => $c) {
                 $unit = ($c['unit_id'] ?? null) ? $units[(int) $c['unit_id']] : null; $wearer = ($c['wearer_id'] ?? null) ? $units[(int) $c['wearer_id']] : null;
@@ -78,7 +79,9 @@ final class AssignEventTeam
                     RecordWriteRejected::unless(!in_array($unit->id,$selectedCostumes,true),422,'Una misma unidad de traje no puede cubrir dos puestos.');
                     $selectedCostumes[]=$unit->id;
                     RecordWriteRejected::unless($characters->has((int) $unit->character_id) && \App\Services\CostumeOutfits::fits($s, $unit, $characters, []), 422, 'Ese traje no es de '.$s['label'].'.');
-                    RecordWriteRejected::unless(TeamSlots::free($unit, $event, [], 0, true), 409, 'El traje '.$unit->name.' ya está en otra fiesta a esa hora.');
+                    $moves = TeamSlots::costumeHolds($unit, $event, true);
+                    RecordWriteRejected::unless($moves !== null, 409, 'El traje '.$unit->name.' ya está en otra fiesta a esa hora.');
+                    foreach ($moves as $m) $costumeMoves[] = $m;
                 }
                 if ($wearer) {
                     RecordWriteRejected::unless($unit !== null, 422, 'Elige primero el traje de '.$s['label'].'.');
@@ -120,6 +123,11 @@ final class AssignEventTeam
             // Replace what this plan reserved before; keep units reserved by the booking itself (e.g. costumes held at confirmation).
             $transfers->assertFits($event,\Carbon\CarbonImmutable::instance($event->starts_at)->utc(),$proof,$selectedIds);
             ResourceReservation::whereIn('id', $own)->where('event_id', $event->id)->delete();
+            // Owner 2026-12-01: a costume another party only had set aside at booking moves here (that party picks another one).
+            foreach ($costumeMoves as $m) {
+                Audit::recordFor($actor, 'event.costume_hold_moved', $m->event, ['resource_id' => $m->resource_id, 'event_id' => $m->event_id], ['to_event_id' => $event->id]);
+                $m->delete();
+            }
             $created = [];
             foreach (array_unique([...$team, ...($driver ? [$driver->id] : []), ...array_filter(array_column($costumes, 'unit_id'))]) as $id) {
                 if (ResourceReservation::where('event_id', $event->id)->where('resource_id', $id)->exists()) continue;

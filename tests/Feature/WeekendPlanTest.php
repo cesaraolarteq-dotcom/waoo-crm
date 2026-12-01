@@ -154,7 +154,7 @@ class WeekendPlanTest extends TestCase
         $people = [...array_values($s[$a->id]['people']), $s[$a->id]['costumes'] ? array_values($s[$a->id]['costumes'])[0]['wearer_id'] : null, ...array_values($s[$b->id]['people'])];
         $this->assertCount(5, array_filter($people));
         $this->assertSame(count(array_filter($people)), count(array_unique(array_filter($people))));
-        $this->assertNotNull($s[$a->id]['costumes'][array_key_first($s[$a->id]['costumes'])]['unit_id']);
+        $this->assertNull($s[$a->id]['costumes'][array_key_first($s[$a->id]['costumes'])]['unit_id']); // the owner picks costumes
         $this->assertNotNull($s[$a->id]['driver']); $this->assertNotNull($s[$b->id]['driver']);
     }
 
@@ -197,7 +197,7 @@ class WeekendPlanTest extends TestCase
         Livewire::test(\App\Filament\Pages\WeekendPlan::class)->assertSee('Completo');
     }
 
-    public function test_reserved_costumes_are_prefilled_in_the_seat_of_the_requested_outfit(): void
+    public function test_costumes_are_never_prefilled_or_suggested(): void
     {
         $e = $this->party('2026-11-07 14:00', elsa: true);
         $service = $e->services()->sole(); $recipe = $service->requirements_snapshot;
@@ -208,9 +208,11 @@ class WeekendPlanTest extends TestCase
         $azul = Resource::create(['code' => 'ELSA-2', 'name' => 'Z Azul', 'kind' => 'costume', 'status' => 'active', 'character_id' => $this->elsa->id, 'outfit' => 'Azul']);
         foreach ([$rosa, $azul] as $unit) ResourceReservation::create(['event_id' => $e->id, 'resource_id' => $unit->id, 'starts_at' => $e->starts_at, 'ends_at' => $e->ends_at]);
         $seats = TeamSlots::for($e)['costumes'];
+        // Owner 2026-12-01: the CRM never picks the costume by itself, not even the ones set aside at booking.
         Livewire::test(\App\Filament\Pages\WeekendPlan::class)
-            ->assertSet('picks.'.$e->id.'.costumes.'.$seats[0]['key'].'.unit_id', $azul->id)
-            ->assertSet('picks.'.$e->id.'.costumes.'.$seats[1]['key'].'.unit_id', $rosa->id);
+            ->assertSet('picks.'.$e->id.'.costumes.'.$seats[0]['key'].'.unit_id', null)
+            ->assertSet('picks.'.$e->id.'.costumes.'.$seats[1]['key'].'.unit_id', null)
+            ->call('suggest')->assertSet('picks.'.$e->id.'.costumes.'.$seats[0]['key'].'.unit_id', null);
         $this->assertDatabaseCount('event_team_plans', 0, null);
     }
 
@@ -421,7 +423,8 @@ class WeekendPlanTest extends TestCase
         [$ent, $host] = array_keys($s['people']);
         $this->assertSame($s['people'][$host], array_values($s['costumes'])[0]['wearer_id']);
         $this->assertCount(2, array_unique([...array_values($s['people']), array_values($s['costumes'])[0]['wearer_id']]));
-        // And it saves.
+        // And it saves once the owner picks the costume.
+        $s['costumes'][array_key_first($s['costumes'])]['unit_id'] = Resource::where('code', 'ELSA-1')->value('id');
         $plan = $this->save($e, $s);
         $this->assertSame(3, ResourceReservation::where('event_id', $e->id)->count()); // two people + the costume
     }
@@ -433,5 +436,25 @@ class WeekendPlanTest extends TestCase
         $this->assertEqualsCanonicalizing(array_values($s[$a->id]['people']), array_values($s[$b->id]['people']));
         $this->assertStringContainsStringIgnoringCase('ya trabaja ese día', implode(' ', $s[$b->id]['why']));
         Livewire::test(\App\Filament\Pages\WeekendPlan::class)->call('suggest')->assertSee('a trabaja ese día');
+    }
+
+    public function test_a_costume_set_aside_at_booking_moves_to_the_party_where_the_owner_picks_it(): void
+    {
+        // Owner 2026-12-01: Rumi Golden was set aside for the Star party at 3:00; the owner needs it for the KPOP party at 3:00.
+        $star = $this->party('2026-11-07 15:00', elsa: true); $kpop = $this->party('2026-11-07 15:00', elsa: true);
+        $unit = Resource::where('code', 'ELSA-1')->value('id');
+        $hold = ResourceReservation::create(['event_id' => $star->id, 'resource_id' => $unit, 'starts_at' => $star->starts_at, 'ends_at' => $star->ends_at]);
+        $board = Livewire::test(\App\Filament\Pages\WeekendPlan::class)->instance()->board();
+        $kpopCard = collect($board['days'])->flatMap(fn ($d) => $d['parties'])->firstWhere('id', $kpop->id);
+        $this->assertStringContainsString('apartado para', $kpopCard['costumes'][0]['units'][$unit]);
+        $c = TeamSlots::for($kpop)['costumes'][0]['key'];
+        $this->save($kpop, ['people' => [], 'costumes' => [$c => ['unit_id' => $unit, 'wearer_id' => Resource::where('code', 'ANA-RODRIGUEZ')->value('id')]]]);
+        $this->assertDatabaseMissing('resource_reservations', ['id' => $hold->id]);
+        $this->assertDatabaseHas('resource_reservations', ['event_id' => $kpop->id, 'resource_id' => $unit]);
+        $this->assertDatabaseHas('audit_entries', ['action' => 'event.costume_hold_moved']);
+        // Now it is the KPOP party's saved choice: the Star party cannot take it back at the same time.
+        $cs = TeamSlots::for($star)['costumes'][0]['key'];
+        try { $this->save($star, ['people' => [], 'costumes' => [$cs => ['unit_id' => $unit, 'wearer_id' => null]]]); $this->fail('A chosen costume was taken by another party.'); }
+        catch (\App\Exceptions\RecordWriteRejected $x) { $this->assertStringContainsString('ya está en otra fiesta', $x->getMessage()); }
     }
 }

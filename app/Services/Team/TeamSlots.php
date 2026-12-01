@@ -89,6 +89,33 @@ final class TeamSlots
         return true;
     }
 
+    /**
+     * Owner 2026-12-01: a costume set aside automatically when a party was booked is not binding — the owner chooses costumes in
+     * the weekend plan and may take it for another party at the same time. A costume is really taken only by a block, by another
+     * party's saved team (or that party's committed website hold). Returns the transferable booking holds, or null when taken.
+     * @return list<ResourceReservation>|null
+     */
+    public static function costumeHolds(Resource $unit, Event $event, bool $currentRead = false): ?array
+    {
+        if ($unit->kind !== 'costume' || $unit->status !== 'active') return null;
+        [$from, $to] = self::window($event);
+        $blocks = ResourceBlock::where('resource_id', $unit->id)->whereNull('released_at')->where('starts_at', '<', $to)->where('ends_at', '>', $from);
+        if (($currentRead ? $blocks->lockForUpdate() : $blocks)->exists()) return null;
+        $q = ResourceReservation::where('resource_id', $unit->id)->where('event_id', '!=', $event->id)->with('event');
+        $transferable = [];
+        foreach (($currentRead ? $q->lockForUpdate() : $q)->get() as $r) {
+            $o = $r->event; if (! $o) return null; if ($o->status === 'cancelled') continue;
+            [$of, $ot] = self::window($o);
+            if (! ($of->lessThan($to) && $ot->greaterThan($from))) continue;
+            $plan = EventTeamPlan::where('event_id', $o->id)->first();
+            $chosen = in_array($r->id, $plan?->reservation_ids ?? [], true) || collect($plan?->costumes ?? [])->contains(fn ($c) => (int) ($c['unit_id'] ?? 0) === $unit->id);
+            $joint = \App\Models\JointCapacityHold::where('event_id', $o->id)->where('state', 'committed')->exists();
+            if ($chosen || $joint) return null;
+            $transferable[] = $r;
+        }
+        return $transferable;
+    }
+
     /** The current plan of a party, or an empty one. */
     public static function current(Event $e): array
     {

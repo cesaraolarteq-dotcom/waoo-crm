@@ -46,7 +46,8 @@ final class SuggestWeekendTeams
         $seats = $this->seats($events, $units);
         $out = [];
         foreach ($events as $e) $out[$e->id] = ['people' => [], 'costumes' => [], 'why' => []];
-        foreach ($seats as $s) if ($s['costume'] ?? null) $out[$s['event']->id]['costumes'][$s['key']] = ['unit_id' => $s['unit']?->id, 'wearer_id' => null];
+        // Owner 2026-12-01: the owner picks costumes by hand; a unit is only used here to know who can wear that character.
+        foreach ($seats as $s) if ($s['costume'] ?? null) $out[$s['event']->id]['costumes'][$s['key']] = ['unit_id' => null, 'wearer_id' => null];
 
         foreach ($events as $e) {
             $mine = array_values(array_filter($seats, fn ($s) => $s['event']->id === $e->id));
@@ -101,7 +102,7 @@ final class SuggestWeekendTeams
             foreach ($need['people'] as $p) $out[] = ['event' => $e, 'key' => $p['key'], 'skill' => $p['skill'], 'label' => $p['label'], 'costume' => false, 'order' => $order++ + ($rank[$p['skill']] ?? 5)];
             foreach ($need['costumes'] as $c) {
                 $fits = $units->filter(fn ($u) => (int) $u->character_id === $c['character_id'] && ($c['outfit'] === null || $u->outfit === null || $u->outfit === $c['outfit'])
-                    && TeamSlots::free($u, $e, $unitBusy[$u->id] ?? [], 0));
+                    && TeamSlots::costumeHolds($u, $e) !== null);
                 // Prefer a unit that is already travelling this weekend (fewer costumes out), then the first.
                 $unit = $fits->sortBy(fn ($u) => [isset($unitBusy[$u->id]) ? 0 : 1, $u->id])->first();
                 if ($unit) $unitBusy[$unit->id][] = TeamSlots::window($e);

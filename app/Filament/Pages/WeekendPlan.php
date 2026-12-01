@@ -76,7 +76,8 @@ class WeekendPlan extends Page
             foreach ($assignment as $unitIndex => $slotIndex) $defaults[$missing[$slotIndex]['key']] = $reserved[$unitIndex]->id;
             $this->picks[$e->id] = ['people' => collect($need['people'])->mapWithKeys(fn ($s) => [$s['key'] => $c['people'][$s['key']] ?? null])->all(),
                 'costumes' => collect($need['costumes'])->mapWithKeys(function ($s) use ($c, $defaults) {
-                    $unit = $c['costumes'][$s['key']]['unit_id'] ?? $defaults[$s['key']] ?? null;
+                    // Owner 2026-12-01: the CRM never picks a costume by itself; only a saved choice is shown.
+                    $unit = $c['costumes'][$s['key']]['unit_id'] ?? null;
                     return [$s['key'] => ['unit_id' => $unit, 'wearer_id' => $c['costumes'][$s['key']]['wearer_id'] ?? null]];
                 })->all(),
                 'driver' => $c['driver']];
@@ -217,7 +218,12 @@ class WeekendPlan extends Page
             $seats = collect($need['people'])->map(fn ($s) => [...$s, 'options' => $sorted->filter(fn ($r) => in_array($s['skill'], $r->skills ?? [], true))->mapWithKeys(fn ($r) => [$r->id => $label($r, $e)])->all(),
                 'status' => $status($p['people'][$s['key']] ?? null)])->all();
             // Owner 2026-12-01: a costume travels with its team from one party to the next; only an overlap blocks it (saving checks the same).
-            $cos = collect($need['costumes'])->map(fn ($s) => [...$s, 'units' => $costumes->filter(fn ($u) => (int) $u->character_id === $s['character_id'] && TeamSlots::free($u, $e, [], 0))->pluck('name', 'id')->all(),
+            $cos = collect($need['costumes'])->map(fn ($s) => [...$s, 'units' => $costumes->filter(fn ($u) => (int) $u->character_id === $s['character_id'])->mapWithKeys(function ($u) use ($e) {
+                    $holds = TeamSlots::costumeHolds($u, $e);
+                    if ($holds === null) return [];
+                    $by = collect($holds)->map(fn ($r) => $r->event?->title)->filter()->implode(', ');
+                    return [$u->id => $u->name.($by !== '' ? ' · apartado para '.Str::limit($by, 40) : '')];
+                })->all(),
                 'wearers' => $sorted->filter(fn ($r) => in_array('performer', $r->skills ?? [], true))->mapWithKeys(fn ($r) => [$r->id => $label($r, $e)])->all(),
                 'status' => $status($p['costumes'][$s['key']]['wearer_id'] ?? null)])->all();
             $team = array_filter([...array_values($p['people']), ...array_column($p['costumes'], 'wearer_id')], fn ($v) => $v && $v !== 'none');
