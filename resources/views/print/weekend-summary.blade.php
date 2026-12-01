@@ -72,7 +72,7 @@ table { width: 100%; border-collapse: collapse; }
                     <div class="what">
                         <div class="c">{{ $p['client'] }}</div>
                         <div class="p">{{ $p['package'] ?: $p['title'] }}@if ($p['characters']) · {{ $p['characters'] }}@endif</div>
-                        @if ($p['address'])<div class="a">{{ $p['address'] }}</div>@endif
+                        <div class="a">@if ($p['phone'])<b>{{ $p['phone'] }}</b>@if ($p['address']) &nbsp;·&nbsp; @endif @endif{{ $p['address'] }}</div>
                         @if ($p['people'] || $p['driver'] === 'Conductor externo')
                             <table class="team">
                                 @foreach ($p['people'] as $m)

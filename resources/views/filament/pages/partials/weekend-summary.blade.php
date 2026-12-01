@@ -34,7 +34,10 @@
                             <div class="ws2-body">
                                 <a class="ws2-client" href="{{ $p['url'] }}">{{ $p['client'] }}</a>
                                 <div class="ws2-pkg">{{ $p['package'] ?: $p['title'] }}@if ($p['characters']) · {{ $p['characters'] }}@endif</div>
-                                @if ($p['address'])<a class="ws2-addr" href="{{ $p['maps'] }}" target="_blank" rel="noopener">{{ $p['address'] }}</a>@endif
+                                <div class="ws2-contact">
+                                    @if ($p['phone'])<a class="ws2-addr" href="{{ $p['tel'] }}">{{ $p['phone'] }}</a>@endif
+                                    @if ($p['address'])<a class="ws2-addr" href="{{ $p['maps'] }}" target="_blank" rel="noopener">{{ $p['address'] }}</a>@endif
+                                </div>
                                 <ul class="ws2-team">
                                     @foreach ($p['people'] as $m)
                                         <li><span class="ws2-av">{{ $m['initials'] }}</span>

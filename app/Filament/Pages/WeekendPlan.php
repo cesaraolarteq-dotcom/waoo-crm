@@ -202,6 +202,8 @@ class WeekendPlan extends Page
                 'start' => $t($e->starts_at), 'start_hm' => $start->format('g:i'), 'start_ap' => $start->format('a') === 'am' ? 'a. m.' : 'p. m.', 'end' => $t($e->ends_at),
                 'arrive' => $e->setup_minutes !== null ? $t($e->starts_at->subMinutes((int) $e->setup_minutes)) : null,
                 'client' => $e->customer?->name ?? $e->title, 'title' => $e->title,
+                'phone' => ($ph = preg_replace('/\D/', '', (string) $e->customer?->phone)) !== '' ? (strlen($ph) === 10 ? '('.substr($ph, 0, 3).') '.substr($ph, 3, 3).'-'.substr($ph, 6) : (string) $e->customer?->phone) : null,
+                'tel' => ($ph ?? '') !== '' ? 'tel:+'.(strlen($ph) === 10 ? '1'.$ph : $ph) : null,
                 'package' => $e->services->map(fn ($sv) => \App\Models\ServiceVariant::whereKey($sv->service_variant_id)->value('name'))->filter()->implode(' + '),
                 'characters' => $chars, 'address' => $address,
                 'maps' => $address !== '' ? 'https://www.google.com/maps/search/?api=1&query='.rawurlencode($address) : null,

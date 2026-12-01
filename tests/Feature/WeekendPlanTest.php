@@ -468,6 +468,7 @@ class WeekendPlanTest extends TestCase
     public function test_after_saving_a_summary_shows_teams_and_costumes_to_take_out(): void
     {
         $e = $this->party('2026-11-07 14:00', elsa: true);
+        $e->customer->forceFill(['phone' => '7135550142'])->save();
         $need = TeamSlots::for($e); [$ent, $host] = array_column($need['people'], 'key'); $c = $need['costumes'][0]['key'];
         $page = Livewire::test(\App\Filament\Pages\WeekendPlan::class)
             ->set("picks.{$e->id}.people.$ent", Resource::where('code', 'CESAR')->value('id'))
@@ -477,12 +478,12 @@ class WeekendPlanTest extends TestCase
             ->call('saveAll');
         $page->assertSet('showSummary', true)->assertSee('Resumen del fin de semana')->assertSee('Trajes del día')->assertSee('Elsa 1')->assertSee('is-char', false)
             ->assertSee('Ana Rodríguez')->assertSee('Quién trabaja')->assertSee('Imprimir')->assertSee('1:30 p. m.')->assertSee('María González')
-            ->assertSee('Maneja');
+            ->assertSee('Maneja')->assertSee('(713) 555-0142')->assertSee('tel:+17135550142', false);
         $page->call('toggleSummary')->assertDontSee('Trajes del día')->assertSee('Ver resumen');
         // A4 print document (owner 2026-12-01).
         $friday = $page->get('friday');
         $this->get('/admin/planear-fin-de-semana/imprimir?viernes='.$friday)->assertOk()->assertSee('size: A4', false)->assertSee('Resumen del fin de semana')
-            ->assertSee('Ana Rodríguez')->assertSee('Elsa 1')->assertSee('Quién trabaja');
+            ->assertSee('Ana Rodríguez')->assertSee('Elsa 1')->assertSee('Quién trabaja')->assertSee('(713) 555-0142');
         $this->get('/admin/planear-fin-de-semana/imprimir?viernes=nope')->assertNotFound();
     }
 
