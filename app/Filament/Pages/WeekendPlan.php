@@ -266,14 +266,17 @@ class WeekendPlan extends Page
         $avail = \App\Models\StaffAvailability::whereDate('week_start', CarbonImmutable::parse($this->friday)->subDays(4)->toDateString())->get()->keyBy('resource_id');
         $answerOf = fn (int $id, Event $e) => $avail[$id]->days[\App\Models\StaffAvailability::dayKey($e->starts_at->setTimezone('America/Chicago'))] ?? null;
         // Who said yes first, then no answer, then who said no (still choosable: the owner decides).
-        $label = fn (Resource $r, Event $e) => $r->name.match ($answerOf($r->id, $e)) { 'yes' => ' · puede', 'no' => ' · dijo que no', default => '' };
+        $baseLabel = fn (Resource $r, Event $e) => $r->name.match ($answerOf($r->id, $e)) { 'yes' => ' · puede', 'no' => ' · dijo que no', default => '' };
         $rank = fn (Resource $r, Event $e) => match ($answerOf($r->id, $e)) { 'yes' => 0, 'no' => 2, default => 1 };
         $costumes = Resource::where('kind', 'costume')->where('status', 'active')->orderBy('name')->get();
         $days = [];
         foreach ($this->events() as $e) {
             $need = TeamSlots::for($e); $p = $this->picks[$e->id] ?? ['people' => [], 'costumes' => [], 'driver' => null];
             $free = $staff->filter(fn ($s) => TeamSlots::free($s, $e))->values();
-            $sorted = $free->sortBy(fn ($r) => [$rank($r, $e), $r->name])->values();
+            // Owner 2026-12-01: everyone is choosable; whoever is busy shows last with the reason (saving then asks to authorize).
+            $busy = $staff->reject(fn ($s) => $free->contains('id', $s->id))->mapWithKeys(fn ($r) => [$r->id => TeamSlots::clash($r, $e)])->all();
+            $sorted = $staff->sortBy(fn ($r) => [isset($busy[$r->id]) ? 3 : $rank($r, $e), $r->name])->values();
+            $label = fn (Resource $r, Event $e) => isset($busy[$r->id]) ? $r->name.' · ocupado: '.$busy[$r->id] : $baseLabel($r, $e);
             $answers = \App\Models\StaffJobAnswer::where('event_id', $e->id)->get()->filter(fn ($a) => $a->event_starts_at->equalTo($e->starts_at))->keyBy('resource_id');
             $status = fn ($id) => $id && $id !== 'none' ? (['yes' => ['ok', 'Confirmó'], 'no' => ['bad', 'No puede'.(($n = $answers[(int) $id]->note ?? null) ? ': '.$n : '')]][$answers[(int) $id]->answer ?? ''] ?? ['wait', 'Sin confirmar']) : null;
             $seats = collect($need['people'])->map(fn ($s) => [...$s, 'options' => $sorted->filter(fn ($r) => in_array($s['skill'], $r->skills ?? [], true))->mapWithKeys(fn ($r) => [$r->id => $label($r, $e)])->all(),

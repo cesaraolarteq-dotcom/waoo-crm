@@ -487,6 +487,10 @@ class WeekendPlanTest extends TestCase
         $cesar = Resource::where('code', 'CESAR')->value('id');
         [$ea] = array_column(TeamSlots::for($a)['people'], 'key'); [$eb] = array_column(TeamSlots::for($b)['people'], 'key');
         $this->save($a, ['people' => [$ea => $cesar]]);
+        // César is busy but still choosable, with the reason (owner 2026-12-01).
+        Livewire::test(\App\Filament\Pages\WeekendPlan::class)->assertSee('ocupado');
+        $partyB = collect(Livewire::test(\App\Filament\Pages\WeekendPlan::class)->instance()->board()['days'])->flatMap(fn ($d) => $d['parties'])->firstWhere('id', $b->id);
+        $this->assertStringContainsString('ocupado: «'.$a->title.'»', $partyB['seats'][0]['options'][$cesar]);
         $page = Livewire::test(\App\Filament\Pages\WeekendPlan::class)->set("picks.{$b->id}.people.$eb", $cesar)->call('saveAll');
         $page->assertSee('Choque:')->assertSee('César ya tiene «'.$a->title.'»')->assertSee('(se cruzan)')->assertSee('Guardar de todas formas')->assertSet('showSummary', false);
         $page->call('saveOverride', $b->id)->assertDontSee('Choque:');

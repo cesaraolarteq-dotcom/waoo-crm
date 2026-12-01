@@ -1,11 +1,13 @@
 {{-- Owner 2026-12-01: searchable staff picker (minimal). Props: $model (wire path), $options (id => label), $placeholder, $extra (value => label, shown last), $label (aria). --}}
 @php
     $items = collect($options)->map(function ($text, $id) {
-        $state = str_ends_with($text, ' · puede') ? 'yes' : (str_ends_with($text, ' · dijo que no') ? 'no' : 'none');
+        $busy = null;
+        if (str_contains($text, ' · ocupado: ')) [$text, $busy] = explode(' · ocupado: ', $text, 2);
+        $state = $busy !== null ? 'busy' : (str_ends_with($text, ' · puede') ? 'yes' : (str_ends_with($text, ' · dijo que no') ? 'no' : 'none'));
         $name = preg_replace('/ · (puede|dijo que no)$/u', '', $text);
         $parts = preg_split('/\s+/u', trim($name));
         $initials = mb_strtoupper(mb_substr($parts[0] ?? '', 0, 1).mb_substr($parts[1] ?? '', 0, 1));
-        return ['v' => (string) $id, 'n' => $name, 'i' => $initials, 's' => $state];
+        return ['v' => (string) $id, 'n' => $name, 'i' => $initials, 's' => $state, 'd' => $busy];
     })->values()->all();
     foreach (($extra ?? []) as $v => $t) $items[] = ['v' => (string) $v, 'n' => $t, 'i' => '', 's' => 'extra'];
 @endphp
@@ -39,8 +41,9 @@
                     :class="{ 'is-hi': hi === k + (q === '' ? 1 : 0), 'is-on': current && current.v === o.v, 'is-extra': o.s === 'extra' }"
                     @click="pick(o)" @mouseenter="hi = k + (q === '' ? 1 : 0)">
                     <span class="wsp-av" :class="'s-' + o.s" x-text="o.i || '–'"></span>
-                    <span class="wsp-name" x-text="o.n"></span>
+                    <span class="wsp-name"><span x-text="o.n"></span><small class="wsp-detail" x-show="o.d" x-text="o.d"></small></span>
                     <span class="wsp-tag" x-show="o.s === 'yes'">puede</span>
+                    <span class="wsp-tag busy" x-show="o.s === 'busy'">ocupado</span>
                     <span class="wsp-tag no" x-show="o.s === 'no'">dijo que no</span>
                 </li>
             </template>
