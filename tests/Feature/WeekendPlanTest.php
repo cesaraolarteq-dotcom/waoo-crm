@@ -338,7 +338,7 @@ class WeekendPlanTest extends TestCase
         $this->assertDatabaseHas('audit_entries', ['action' => 'event.face_paint_rule']);
     }
 
-    public function test_a_recreadora_can_wear_the_character_but_not_two_costumes(): void
+    public function test_anyone_on_the_team_can_wear_one_character_but_not_two(): void
     {
         // Owner 2026-12-01 (KPOP Waoo): the recreadoras are the ones in the character costumes.
         $e = $this->party('2026-11-07 11:00', elsa: true);
@@ -347,11 +347,18 @@ class WeekendPlanTest extends TestCase
         $plan = $this->save($e, ['people' => [$ent => Resource::where('code', 'CESAR')->value('id'), $host => $ana],
             'costumes' => [$c => ['unit_id' => Resource::where('code', 'ELSA-1')->value('id'), 'wearer_id' => $ana]]]);
         $this->assertSame(3, ResourceReservation::where('event_id', $e->id)->count()); // César, Ana once, the costume
-        // The animador seat is not a recreadora: César cannot also be the character (and cannot wear it anyway).
+        // Owner 2026-12-01: the animador can change and be the character too.
         $nicole = Resource::where('code', 'NICOLE-HERNANDEZ')->value('id');
         Resource::whereKey($nicole)->update(['skills' => ['entertainer', 'host', 'performer']]);
-        try { $this->save($e, ['people' => [$ent => $nicole, $host => $ana], 'costumes' => [$c => ['unit_id' => Resource::where('code', 'ELSA-1')->value('id'), 'wearer_id' => $nicole]]], 1); $this->fail('The animador was also the character.'); }
-        catch (\App\Exceptions\RecordWriteRejected $x) { $this->assertStringContainsString('dos puestos', $x->getMessage()); }
+        $this->save($e, ['people' => [$ent => $nicole, $host => $ana], 'costumes' => [$c => ['unit_id' => Resource::where('code', 'ELSA-1')->value('id'), 'wearer_id' => $nicole]]], 1);
+        // But nobody wears two costumes in the same party.
+        $e2 = $this->party('2026-11-08 11:00', elsa: true);
+        $e2->services()->sole()->forceFill(['requirements_snapshot' => [...$e2->services()->sole()->requirements_snapshot, ['kind' => 'costume', 'character_id' => $this->elsa->id, 'quantity' => 1], ['kind' => 'staff', 'skill' => 'performer', 'quantity' => 1]]])->save();
+        $elsa2 = Resource::create(['code' => 'ELSA-2', 'name' => 'Elsa 2', 'kind' => 'costume', 'status' => 'active', 'character_id' => $this->elsa->id, 'skills' => []]);
+        DB::table('costume_compatibilities')->insert(['staff_id' => $ana, 'costume_id' => $elsa2->id]);
+        [$c1, $c2] = array_column(TeamSlots::for($e2->fresh())['costumes'], 'key');
+        try { $this->save($e2->fresh(), ['people' => [], 'costumes' => [$c1 => ['unit_id' => Resource::where('code', 'ELSA-1')->value('id'), 'wearer_id' => $ana], $c2 => ['unit_id' => $elsa2->id, 'wearer_id' => $ana]]]); $this->fail('Two costumes on one person.'); }
+        catch (\App\Exceptions\RecordWriteRejected $x) { $this->assertStringContainsString('otro personaje', $x->getMessage()); }
         $this->assertSame(1, $plan->version);
     }
 

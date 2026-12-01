@@ -88,7 +88,8 @@ final class AssignEventTeam
                     RecordWriteRejected::unless($wearer->kind === 'staff' && CostumeWearers::allows($unit, $wearer, $characters->get((int) $unit->character_id), $compat), 422, $wearer->name.' no puede usar el traje '.$unit->name.'.');
                     RecordWriteRejected::unless(TeamSlots::free($wearer, $event, [], 0, true), 409, $wearer->name.' ya tiene otra fiesta o un bloqueo a esa hora.');
                     // Owner 2026-12-01: a recreadora can be the one who wears the character (one costume each).
-                    RecordWriteRejected::unless(! in_array($wearer->id, $wearers, true) && (! in_array($wearer->id, $team, true) || in_array($wearer->id, $hosts, true)), 422, $wearer->name.' está en dos puestos de la misma fiesta.');
+                    // Owner 2026-12-01: anyone on the team (the animador too) can change and do a character — one costume each.
+                    RecordWriteRejected::unless(! in_array($wearer->id, $wearers, true), 422, $wearer->name.' ya hace otro personaje en esta fiesta.');
                     $wearers[] = $wearer->id; $filled++;
                     if (! in_array($wearer->id, $team, true)) $team[] = $wearer->id;
                 }
