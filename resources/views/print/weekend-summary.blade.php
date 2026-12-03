@@ -58,7 +58,7 @@ table { width: 100%; border-collapse: collapse; }
         <h3 class="sec">Quién trabaja</h3>
         <table class="crew">
             @foreach ($crew as $w)
-                <tr><td class="n">{{ $w['who'] }}</td><td>@foreach ($w['days'] as $x){{ $x['day'] }} · {{ $x['first'] }}@if ($x['count'] > 1) (×{{ $x['count'] }})@endif@if (! $loop->last) &nbsp;|&nbsp; @endif @endforeach</td><td class="t">{{ $w['total'] }} {{ $w['total'] === 1 ? 'fiesta' : 'fiestas' }}</td></tr>
+                <tr><td class="n">{{ $w['who'] }}</td><td>@foreach ($w['days'] as $x){{ $x['day'] }} · {{ $x['first'] }}@if ($x['count'] > 1) (×{{ $x['count'] }})@endif @if (! $loop->last) &nbsp;|&nbsp; @endif @endforeach</td><td class="t">{{ $w['total'] }} {{ $w['total'] === 1 ? 'fiesta' : 'fiestas' }}</td></tr>
             @endforeach
         </table>
     @endif
