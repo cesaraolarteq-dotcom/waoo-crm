@@ -78,15 +78,22 @@ final class HoneyBookSync
             return $r;
         }
         // Characters are compared as a set of catalog names (a blank HoneyBook field is guessed from the name, as on import).
-        if (trim((string) ($r['characters'] ?? '')) === '') $r['characters'] = $this->guessCharacters((string) ($r['project_name'] ?? ''));
+        // Owner 2026-12-03: HoneyBook sends no characters, so a guess is never compared with what César chose on import;
+        // only a renamed project that now names other characters is a change.
+        $sent = trim((string) ($r['characters'] ?? '')) !== '';
+        $now = $sent ? $this->characterSet((string) $r['characters']) : $this->characterSet($this->guessCharacters((string) ($r['project_name'] ?? '')));
+        $was = $sent ? $this->characterSet((string) ($snapshot['characters'] ?? '')) : $this->characterSet($this->guessCharacters((string) ($snapshot['project_name'] ?? '')));
+        if (! $sent) $r['characters'] = implode(', ', $now);
         $changed = array_values(array_filter(self::PARTY_FIELDS, fn ($f) => $f === 'characters'
-            ? $this->characterSet((string) ($r[$f] ?? '')) !== $this->characterSet((string) ($snapshot[$f] ?? ''))
-            : trim((string) ($r[$f] ?? '')) !== trim((string) ($snapshot[$f] ?? ''))));
+            ? $now !== $was
+            : ($f === 'services' ? $this->serviceText((string) ($r[$f] ?? '')) !== $this->serviceText((string) ($snapshot[$f] ?? ''))
+            : trim((string) ($r[$f] ?? '')) !== trim((string) ($snapshot[$f] ?? '')))));
         // Owner 2026-12-01: a time change on the same day is applied by the 12-hour sync (HoneyBook rules until the switch).
-        if ($changed !== [] && array_diff($changed, ['start_time', 'end_time']) === []) {
-            $event = Event::find($link->event_id);
-            if ($event && $this->applyTime($event, $r, (string) $snapshot['project_name'])) $changed = [];
-        }
+        // It does not wait for other changes of that party to be reviewed. A time the sync moved before also goes back with HoneyBook.
+        if (($r['status'] ?? '') !== 'cancelled' && ! in_array('event_date', $changed, true) && ($event = Event::find($link->event_id))
+            && (array_intersect($changed, ['start_time', 'end_time']) !== []
+                || \Illuminate\Support\Facades\DB::table('audit_entries')->where('action', 'event.honeybook_time_synced')->where('subject_type', $event->getTable())->where('subject_id', $event->id)->exists())
+            && $this->applyTime($event, $r, (string) $snapshot['project_name'])) $changed = array_values(array_diff($changed, ['start_time', 'end_time']));
         if ($changed !== []) {
             $labels = ['event_date' => 'fecha', 'start_time' => 'hora de inicio', 'end_time' => 'hora de fin', 'event_address' => 'dirección', 'event_zip' => 'código postal',
                 'services' => 'servicios', 'characters' => 'personajes', 'package_total' => 'precio del paquete', 'travel_fee' => 'transporte', 'discount' => 'descuento', 'total' => 'total', 'status' => 'estado'];
@@ -163,7 +170,7 @@ final class HoneyBookSync
     private function updateMoney(User $actor, int $batchId, ImportRow $row, ImportedProjectLink $link): void
     {
         $s = $row->source; $name = (string) $s['project_name']; $date = (string) $s['event_date'];
-        $v = app(ReadHoneyBookProjectDiff::class)->execute($actor, $batchId, $row->id);
+        $v = app(ReadHoneyBookProjectDiff::class)->execute($actor, $batchId, $row->id, true);
         if (($v['kind'] ?? null) === 'unchanged') { $this->counts['unchanged']++; return; }
         if (($v['kind'] ?? null) !== 'money_only') {
             $this->review($name, $date, 'Cambió algo que no es dinero ni firma: '.collect($v['blocked'] ?? [])->pluck('field')->unique()->implode(', ').'.');
@@ -178,7 +185,7 @@ final class HoneyBookSync
         app(CommitHoneyBookEvent::class)->execute($actor, $batchId, $row->id, [
             'expected_batch_version' => $v['batch']['version'], 'expected_row_version' => $v['row']['version'], 'expected_preview_sha256' => $v['row']['preview_sha256'],
             'resync' => ['expected_link_version' => $c['link_version'], 'expected_revision_id' => $c['revision_id'], 'expected_event_version' => $c['event_version'],
-                'expected_customer_version' => $c['customer_version'], 'expected_diff_sha256' => $v['diff_sha256'], 'owner_money_reviewed' => true,
+                'expected_customer_version' => $c['customer_version'], 'expected_diff_sha256' => $v['diff_sha256'], 'owner_money_reviewed' => true, 'operations_drift_accepted' => true,
                 'owner_note' => 'Sincronización automática con HoneyBook (César 2026-11-26: pagos y firmas se aplican solos).',
                 ...(($v['source_difference']['can_retain'] ?? false) ? ['retain_source_difference_revision_id' => $v['source_difference']['revision_id']] : [])]], (string) Str::uuid());
         $this->counts['payments_updated']++;
@@ -188,11 +195,28 @@ final class HoneyBookSync
 
     private function guessCharacters(string $projectName): string
     {
-        $text = ' '.mb_strtolower(preg_replace('/[^\pL\pN&\-]+/u', ' ', $projectName)).' ';
-        foreach (self::CHARACTER_ALIASES as $alias => $catalog) if (str_contains($text, ' '.$alias.' ')) return $catalog;
-        $found = Character::where('active', true)->orderByRaw('CHAR_LENGTH(name) DESC')->pluck('name')
-            ->filter(fn ($n) => mb_strlen($n) >= 3 && str_contains($text, ' '.mb_strtolower($n).' '))->values()->all();
+        $clean = fn (string $t) => ' '.mb_strtolower(preg_replace('/[^\pL\pN&\-]+/u', ' ', $t)).' ';
+        $text = $clean($projectName);
+        $beforeDate = $clean(preg_split('/\d{1,2}\/\d{1,2}/', $projectName, 2)[0]); // the client's name comes after the date
+        $names = Character::where('active', true)->pluck('name')->filter(fn ($n) => mb_strlen($n) >= 3)
+            ->mapWithKeys(fn ($n) => [mb_strtolower($n) => $n])->all();
+        $words = [...$names, ...self::CHARACTER_ALIASES];
+        uksort($words, fn ($a, $b) => mb_strlen((string) $b) <=> mb_strlen((string) $a) ?: strcmp((string) $a, (string) $b));
+        // Every character named, not only the first («Elsa, Ana and Olaf»); a longer name is not counted again as a shorter one.
+        $found = [];
+        foreach ($words as $word => $catalog) {
+            if ($word === 'ana' && ! str_contains($beforeDate, ' ana ')) continue; // a client called Ana is not the character
+            if (! str_contains($text, ' '.$word.' ')) continue;
+            $text = str_replace(' '.$word.' ', '  ', $text);
+            foreach (explode(', ', $catalog) as $n) if (! in_array($n, $found, true)) $found[] = $n;
+        }
         return implode(', ', array_slice($found, 0, 4));
+    }
+
+    /** The same items joined with «+», «;» or «,» are the same services. */
+    private function serviceText(string $text): string
+    {
+        return implode('|', array_values(array_filter(array_map('trim', preg_split('/\s*[;+,]\s*/u', mb_strtolower(preg_replace('/\s+/u', ' ', $text))) ?: []), 'strlen')));
     }
 
     private function parse(string $csv): array

@@ -1,3 +1,9 @@
+## 2026-12-03 · Claude · claude/team-plan-fixes-1201 · Sincronización HoneyBook: hora, pagos y falsas alarmas
+- Cause (Laitkep 4:00→3:30 held since 12-01): HoneyBook sends no characters; the guess («Anna») was compared with the imported set, so the time waited for review. CRM team/costume changes and synced times also blocked money («capacity»/«operations»).
+- `HoneyBookSync`: guessed characters compared guess-to-guess; all named characters guessed; services compared ignoring `+ ; ,`; the time is applied even if another field waits for review and follows HoneyBook back.
+- `HoneyBookResyncReview`/`ResyncHoneyBookMoney`: the automatic sync alone accepts operational drift of a confirmed party (recorded in the revision as `operations_drift`); manual review and cutover still block. **Codex: review (money).**
+- Verified: HoneyBookMoneyResyncTest 19 (3 skipped locally), HoneyBookSync, ResyncScreen, CutoverScreens.
+
 ## 2026-12-03 · Claude · claude/team-plan-fixes-1201 · El dueño decide: choques del equipo
 - Every weekend-plan rule (busy, route, skill, costume in use/fit/wearer, missing address, face paint, paid-hold completeness) is a listed warning; the owner authorizes it (`override`, audit `authorized_issues`). Still refused: past/unconfirmed party, stale plan version, non-staff/non-costume ids, tampered hold evidence.
 - `WeekendPlan`: one dialog «¿Seguir adelante o hacer cambios?» with all clashes; authorizing one party keeps unsaved picks of the others; unchanged parties are not re-asked; second pass for swaps; a person who leaves the team stops being its driver; unexpected errors keep the board.

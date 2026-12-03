@@ -16,7 +16,8 @@ final class ResyncHoneyBookMoney
         $d = ImportInput::input($input, [
             'expected_batch_version' => 'required|integer|min:1', 'expected_row_version' => 'required|integer|min:1',
             'expected_preview_sha256' => 'required|string|regex:/^[a-f0-9]{64}$/D',
-            'resync' => 'required|array:expected_link_version,expected_revision_id,expected_event_version,expected_customer_version,expected_diff_sha256,owner_money_reviewed,owner_note,retain_source_difference_revision_id',
+            'resync' => 'required|array:expected_link_version,expected_revision_id,expected_event_version,expected_customer_version,expected_diff_sha256,owner_money_reviewed,owner_note,retain_source_difference_revision_id,operations_drift_accepted',
+            'resync.operations_drift_accepted' => 'sometimes|accepted',
             'resync.expected_link_version' => 'required|integer|min:1', 'resync.expected_revision_id' => 'required|integer|min:1',
             'resync.expected_event_version' => 'required|integer|min:1', 'resync.expected_customer_version' => 'required|integer|min:1',
             'resync.expected_diff_sha256' => 'required|string|regex:/^[a-f0-9]{64}$/D', 'resync.owner_money_reviewed' => 'required|accepted',
@@ -27,6 +28,7 @@ final class ResyncHoneyBookMoney
             if (isset($d['resync'][$f])) $d['resync'][$f] = (int)$d['resync'][$f];
         }
         $d['resync']['owner_money_reviewed'] = true;
+        if (isset($d['resync']['operations_drift_accepted'])) $d['resync']['operations_drift_accepted'] = true;
         $hash = MutationKey::hash($d);
         $scope = "owner:{$actor->id}:import:{$batchId}:row:{$rowId}:commit";
         return ImportPersistence::transaction(function () use ($actor, $batchId, $rowId, $d, $hash, $scope, $key) {
@@ -39,7 +41,7 @@ final class ResyncHoneyBookMoney
             if ($receipt = MutationKey::find($scope, $key, $hash, true)) {
                 return ImportedProjectLink::whereKey($receipt->result_id)->sharedLock()->firstOrFail();
             }
-            $c = app(HoneyBookResyncReview::class)->context($batch, $rowId);
+            $c = app(HoneyBookResyncReview::class)->context($batch, $rowId, (bool) ($d['resync']['operations_drift_accepted'] ?? false));
             ['row' => $row, 'link' => $link, 'revision' => $old, 'event' => $event, 'view' => $view] = $c;
             $r = $d['resync'];
             RecordWriteRejected::unless($link && in_array($view['kind'], ['unchanged', 'money_only'], true), 409,
@@ -69,7 +71,8 @@ final class ResyncHoneyBookMoney
             }
             $mapping['money_resync'] = ['policy_version' => 'honeybook-money-resync-v1', 'previous_revision_id' => $old->id,
                 'capacity_revision_id' => $old->mapping['money_resync']['capacity_revision_id'] ?? $old->id,
-                'diff_sha256' => $view['diff_sha256'], 'reviewed_by' => $actor->id, 'reviewed_at' => now()->toIso8601String(), 'owner_note' => $r['owner_note']];
+                'diff_sha256' => $view['diff_sha256'], 'reviewed_by' => $actor->id, 'reviewed_at' => now()->toIso8601String(), 'owner_note' => $r['owner_note'],
+                ...(isset($view['drift']) ? ['operations_drift' => $view['drift']] : [])];
             $revision = ImportedProjectRevision::create(['imported_project_link_id' => $link->id, 'revision' => $link->version + 1,
                 'import_batch_id' => $batch->id, 'import_row_id' => $row->id, 'event_version' => $event->version,
                 'source_snapshot' => $row->source, 'normalized' => $row->normalized, 'mapping' => $mapping,
