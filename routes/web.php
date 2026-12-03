@@ -16,6 +16,18 @@ Route::middleware(['signed', 'throttle:30,1'])->group(function () {
     Route::post('/u/promo/{customer}', [\App\Http\Controllers\Promo\UnsubscribeController::class, 'store'])->whereNumber('customer');
 });
 // Owner preview of the anniversary email with a fictitious client (never sends).
+// Owner 2026-12-01: «Resumen del fin de semana» as a real A4 print document (not the web page printed).
+Route::middleware(['auth', RequireOwnerAdmin::class])->get('/admin/planear-fin-de-semana/imprimir', function (Request $request) {
+    \Filament\Facades\Filament::setCurrentPanel(\Filament\Facades\Filament::getPanel('admin'));
+    $friday = (string) $request->query('viernes', '');
+    abort_unless(preg_match('/^\d{4}-\d{2}-\d{2}$/', $friday) && \Carbon\CarbonImmutable::parse($friday)->isFriday(), 404);
+    $page = new \App\Filament\Pages\WeekendPlan(); $page->friday = $friday;
+    $days = $page->summary(); $f = \Carbon\CarbonImmutable::parse($friday);
+    return response()->view('print.weekend-summary', ['days' => $days, 'crew' => $page->weekendStaff($days),
+        'range' => $f->subDays(4)->locale('es')->translatedFormat('j M').' – '.$f->addDays(2)->locale('es')->translatedFormat('j M Y'),
+        'printed' => now('America/Chicago')->locale('es')->translatedFormat('D j M, g:i a')])->header('Cache-Control', 'private, no-store');
+});
+
 Route::middleware(['auth', RequireOwnerAdmin::class])->get('/admin/anniversary/preview', function (Request $request) {
     $kind = $request->query('kind') === 'reminder' ? 'reminder' : 'main';
     $customer = new \App\Models\Customer(['name' => 'María González', 'email' => 'maria@example.test']); $customer->id = 0;
@@ -29,6 +41,7 @@ Route::get('/session/csrf', fn() => response()->json(['token' => csrf_token()])-
 Route::middleware(['auth', RequireOwnerAdmin::class, 'throttle:20,1'])->prefix('admin/google')->group(function () {
     Route::get('/connect', [\App\Http\Controllers\Admin\GoogleCalendarController::class, 'connect']);
     Route::get('/callback', [\App\Http\Controllers\Admin\GoogleCalendarController::class, 'callback']);
+    Route::get('/contacts/connect', [\App\Http\Controllers\Admin\GoogleCalendarController::class, 'connectContacts']);
 });
 Route::middleware(['auth', RequireOwnerAdmin::class, 'throttle:admin-api'])->prefix('admin/api')->group(function () {
     Route::get('/events/{event}/confirmed-agreement', [\App\Http\Controllers\Admin\ConfirmedAgreementController::class, 'show'])->whereNumber('event');
@@ -74,6 +87,7 @@ Route::middleware(['auth', RequireOwnerAdmin::class, 'throttle:admin-api'])->pre
     Route::get('/leads/{lead}', [\App\Http\Controllers\Admin\LeadController::class, 'show'])->whereNumber('lead');
     Route::patch('/leads/{lead}', [\App\Http\Controllers\Admin\LeadController::class, 'update'])->whereNumber('lead');
     Route::post('/leads/{lead}/quick-book', [\App\Http\Controllers\Admin\LeadController::class, 'convert'])->whereNumber('lead');
+    Route::get('/reports/package-margin', [\App\Http\Controllers\Admin\OwnerReportReadController::class, 'packageMargin']);
     Route::get('/reports/owner', [\App\Http\Controllers\Admin\OwnerReportReadController::class, 'index']);
     Route::get('/reports/snapshots/{snapshot}/email-preview', [\App\Http\Controllers\Admin\OwnerReportReadController::class, 'preview'])->whereNumber('snapshot');
     Route::post('/reports/snapshots', [\App\Http\Controllers\Admin\OwnerReportSnapshotController::class, 'store']);

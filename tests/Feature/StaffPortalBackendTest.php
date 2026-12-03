@@ -323,4 +323,14 @@ class StaffPortalBackendTest extends TestCase
             $this->withHeader('Origin','https://localhost')->postJson('https://localhost/staff/session',['token'=>$this->token($issued)])->assertOk()->assertCookie(StaffContext::COOKIE);
         } finally { $this->app->instance('env','testing'); }
     }
+
+    public function test_new_staff_links_are_8_characters_on_the_short_address(): void
+    {
+        // Owner 2026-12-01: «mientras más corto mejor, con tal que funcione».
+        $token = \App\Services\Staff\StaffGuard::linkToken();
+        $this->assertMatchesRegularExpression('/^[A-Za-z0-9]{8}$/', $token);
+        $this->assertMatchesRegularExpression(\App\Services\Staff\StaffGuard::LINK_TOKEN, $token);
+        $this->assertMatchesRegularExpression(\App\Services\Staff\StaffGuard::LINK_TOKEN, \App\Services\Staff\StaffGuard::token()); // old links still valid
+        $this->get('/s')->assertRedirect('/staff');
+    }
 }

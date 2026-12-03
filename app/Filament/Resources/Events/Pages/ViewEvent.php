@@ -466,7 +466,7 @@ class ViewEvent extends Page
         $e = $this->record;
         $receipts = function () use ($e): array {
             $out = [];
-            foreach (\App\Models\LedgerEntry::where('event_id', $e->id)->where('environment', 'test')->where('kind', 'receipt')->whereIn('method', ['stripe', 'zelle'])->orderBy('received_at')->get() as $r) {
+            foreach (\App\Models\LedgerEntry::where('event_id', $e->id)->where('environment', \App\Support\WaooRuntime::ledgerEnvironment())->where('kind', 'receipt')->whereIn('method', ['stripe', 'zelle'])->orderBy('received_at')->get() as $r) {
                 $left = $r->amount_cents - (int) \App\Models\RefundRequest::where('receipt_id', $r->id)->whereIn('state', ['requested', 'unknown', 'succeeded'])->sum('amount_cents');
                 if ($left > 0) $out[$r->id] = ($r->method === 'stripe' ? 'Tarjeta' : 'Zelle').' · '.Labels::when($r->received_at).' · queda '.Labels::money($left);
             }
@@ -855,7 +855,7 @@ class ViewEvent extends Page
         $team = collect();
         if ($plan) {
             $names = Unit::whereIn('id', collect($plan->slots ?? [])->pluck('resource_id')->merge(collect($plan->costumes ?? [])->pluck('wearer_id'))->merge(collect($plan->costumes ?? [])->pluck('unit_id'))->push($plan->driver_resource_id)->filter())->pluck('name', 'id');
-            foreach ($plan->slots ?? [] as $slot) $team->push((object) ['seat' => $slot['label'] ?? 'Puesto', 'who' => $names[$slot['resource_id'] ?? 0] ?? 'Falta']);
+            foreach ($plan->slots ?? [] as $slot) $team->push((object) ['seat' => $slot['label'] ?? 'Puesto', 'who' => ($slot['skipped'] ?? false) ? 'Nadie (a propósito)' : ($names[$slot['resource_id'] ?? 0] ?? 'Falta')]);
             foreach ($plan->costumes ?? [] as $c) $team->push((object) ['seat' => \App\Models\Character::whereKey($c['character_id'] ?? 0)->value('name') ?? 'Personaje',
                 'who' => ($names[$c['wearer_id'] ?? 0] ?? 'Falta quién').(($c['unit_id'] ?? null) ? ' · '.($names[$c['unit_id']] ?? '') : '')]);
             $team->push((object) ['seat' => 'Conductor', 'who' => $plan->external_driver ? 'Conductor externo' : ($names[$plan->driver_resource_id ?? 0] ?? 'Falta')]);
