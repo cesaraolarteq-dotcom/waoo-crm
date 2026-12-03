@@ -117,9 +117,10 @@ final class TeamSlots
     }
 
     /** Owner 2026-12-01: say exactly what a person clashes with («Fiesta X 3:00–5:00 p. m.» or a block). */
-    public static function clash(Resource $unit, Event $event): string
+    public static function clash(Resource $unit, Event $event, int $gap = self::GAP_MINUTES): string
     {
-        [$from, $to] = self::window($event); $tz = 'America/Chicago'; $gap = self::GAP_MINUTES;
+        [$from, $to] = self::window($event); $tz = 'America/Chicago';
+        if ($unit->status !== 'active') return 'el estado inactivo';
         $b = ResourceBlock::where('resource_id', $unit->id)->whereNull('released_at')->where('starts_at', '<', $to)->where('ends_at', '>', $from)->first();
         if ($b) return 'un bloqueo '.CarbonImmutable::instance($b->starts_at)->setTimezone($tz)->locale('es')->translatedFormat('D j g:i a').' – '.CarbonImmutable::instance($b->ends_at)->setTimezone($tz)->locale('es')->translatedFormat('g:i a');
         foreach (ResourceReservation::where('resource_id', $unit->id)->where('event_id', '!=', $event->id)->with('event')->get() as $r) {

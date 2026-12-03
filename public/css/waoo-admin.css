@@ -637,3 +637,11 @@ a.wdash-item:focus-visible{outline:0;box-shadow:var(--focus)}
 .ws2-crew-row strong{font-size:12px;color:var(--ws-mute);font-weight:600;white-space:nowrap}
 .ws2-time em{white-space:nowrap}
 .ws2-contact{display:flex;flex-direction:column;gap:2px;margin-top:6px}.ws2-contact .ws2-addr{margin-top:0}
+
+/* Owner 2026-12-03: one question with every clash — go ahead or keep editing. */
+.wtp-clash ul,.wtp-ask ul{margin:6px 0 0;padding-left:18px;list-style:disc} .wtp-clash li,.wtp-ask li{margin:3px 0;overflow-wrap:anywhere}
+.wtp-ask{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:16px;background:rgba(15,18,32,.55)}
+.wtp-ask-box{width:100%;max-width:620px;max-height:calc(100dvh - 32px);display:flex;flex-direction:column;gap:10px;background:#fff;color:#1d2033;border-radius:18px;padding:22px;box-shadow:0 24px 60px rgba(0,0,0,.3)}
+.wtp-ask-box h3{font-size:19px;font-weight:700;margin:0} .wtp-ask-list{overflow:auto;display:grid;gap:10px;font-size:14px;line-height:1.45}
+.wtp-ask-list section{border:1px solid #E6E7EF;border-radius:12px;padding:12px 14px} .wtp-ask-foot{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;padding-top:4px}
+.dark .wtp-ask-box{background:#161a2b;color:#eceefa} .dark .wtp-ask-list section{border-color:rgba(255,255,255,.14)}

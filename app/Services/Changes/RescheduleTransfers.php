@@ -61,19 +61,26 @@ final class RescheduleTransfers
         $snapshot = $this->snapshot($event, $start, true, $resourceIds);
         RecordWriteRejected::unless(now()->timestamp >= $proof['read_at'] && now()->timestamp - $proof['read_at'] <= 120
             && hash_equals($proof['snapshot'], MutationKey::hash($snapshot)), 409, 'La agenda cambió mientras se revisaba el traslado. Vuelve a intentarlo.');
+        $problems = $this->problems($snapshot, $proof);
+        if ($problems !== []) throw new RecordWriteRejected(409, $problems[0], $problems);
+    }
+
+    /** @return list<string> every transfer problem, one line each */
+    private function problems(array $snapshot, array $proof): array
+    {
+        $out = [];
         foreach ($this->edges($snapshot) as $key => [$from, $to, $resourceId]) {
             $minutes = $proof['routes'][$from['id'].':'.$to['id']] ?? null;
-            RecordWriteRejected::unless(filled($from['address']) && filled($to['address']), 409, 'Falta dirección, no se puede calcular el manejo');
-            RecordWriteRejected::unless(is_int($minutes) && $from['breakdown'] !== null && $to['setup'] !== null,
-                409, 'No se pudo comprobar el traslado del recurso apartado. Revisa dirección, montaje y desmontaje.');
+            if (blank($from['address']) || blank($to['address'])) { $out[] = 'Falta dirección, no se puede calcular el manejo'; continue; }
+            if (! is_int($minutes) || $from['breakdown'] === null || $to['setup'] === null) { $out[] = 'No se pudo comprobar el traslado del recurso apartado. Revisa dirección, montaje y desmontaje.'; continue; }
             $departure = CarbonImmutable::parse($from['end'])->addMinutes($from['breakdown']);
             $arrival = $departure->addMinutes($minutes);
-            RecordWriteRejected::unless($arrival->addMinutes(WebsiteCapacity::GAP_MINUTES + $to['setup'])->lessThanOrEqualTo(CarbonImmutable::parse($to['start'])),
-                409, self::tightRoute($resourceId, $from, $to, $departure, (int) $minutes));
-            RecordWriteRejected::unless(!$arrival->greaterThan($departure) || ! ResourceBlock::where('resource_id', $resourceId)->whereNull('released_at')
-                ->where('starts_at', '<', $arrival)->where('ends_at', '>', $departure)->lockForUpdate()->exists(),
-                409, 'Un bloqueo del recurso impide el traslado entre fiestas.');
+            if ($arrival->addMinutes(WebsiteCapacity::GAP_MINUTES + $to['setup'])->greaterThan(CarbonImmutable::parse($to['start']))) { $out[] = self::tightRoute($resourceId, $from, $to, $departure, (int) $minutes); continue; }
+            if ($arrival->greaterThan($departure) && ResourceBlock::where('resource_id', $resourceId)->whereNull('released_at')
+                ->where('starts_at', '<', $arrival)->where('ends_at', '>', $departure)->lockForUpdate()->exists()) $out[] = 'Un bloqueo del recurso impide el traslado entre fiestas.';
         }
+
+        return array_values(array_unique($out));
     }
 
     private function snapshot(Event $event, CarbonImmutable $start, bool $lock, ?array $resourceIds = null): array

@@ -59,6 +59,7 @@ class WeekendPlan extends Page
 
     private function load(): void
     {
+        $this->clashes = []; $this->asking = false;
         $this->picks = []; $this->versions = []; $this->keys = []; $this->why = [];
         foreach ($this->events() as $e) {
             $c = TeamSlots::current($e);
@@ -99,38 +100,84 @@ class WeekendPlan extends Page
         Notification::make()->success()->title('Sugerencia lista')->body('Revisa y cambia lo que quieras. Nada se guarda hasta que toques «Guardar».')->send();
     }
 
-    /** Owner 2026-12-01: party id => the precise clash the CRM found when saving; the owner may authorize it. */
-    #[Locked] public array $clashes = [];
-
-    public function saveOverride(int $eventId): void { $this->saveAll($eventId); }
-
-    public function saveAll(?int $overrideEventId = null): void
+    /** Owner 2026-12-03: whoever leaves the team stops being its driver too (they stayed reserved, so «busy», otherwise). */
+    public function updatingPicks($value, $key): void
     {
-        $ok = 0; $errors = []; $failed = []; $this->clashes = [];
-        foreach ($this->events() as $e) {
-            if (! isset($this->picks[$e->id])) continue;
-            if ($overrideEventId !== null && $e->id !== $overrideEventId) continue;
-            try {
-                $pk = $this->picks[$e->id];
-                // The chosen driver may be on the team or not (owner 2026-12-01); the service checks they drive and are free.
-                $driver = $pk['driver'] ?: null;
-                app(AssignEventTeam::class)->execute(Filament::auth()->user(), $e->id, ['expected_plan_version' => $this->versions[$e->id] ?? 0,
-                    'people' => $pk['people'], 'costumes' => $pk['costumes'], 'driver' => $driver, ...($overrideEventId === $e->id ? ['override' => true] : [])], $this->keys[$e->id]);
-                $ok++;
-            } catch (RecordWriteRejected|ValidationException|AuthorizationException $x) {
-                $msg = $x instanceof ValidationException ? collect($x->errors())->flatten()->first() : $x->getMessage();
-                $errors[] = $e->title.': '.$msg; $failed[$e->id] = true;
-                // Staff clashes (busy person, tight drive) can be authorized by the owner; other problems must be fixed.
-                if ($x instanceof RecordWriteRejected && preg_match('/ ya tiene |^No cabe el traslado/u', $msg)) $this->clashes[$e->id] = $msg;
+        if (! preg_match('/^(\d+)\.(?:people\.[^.]+|costumes\.[^.]+\.wearer_id)$/', (string) $key, $m)) return;
+        $old = (string) (data_get($this->picks, $key) ?? ''); $id = (int) $m[1];
+        if ($old === '' || ! is_numeric($old) || $old === (string) $value || $old !== (string) ($this->picks[$id]['driver'] ?? '')) return;
+        $team = array_map('strval', array_filter([...array_values($this->picks[$id]['people']), ...array_column($this->picks[$id]['costumes'], 'wearer_id')]));
+        if (count(array_keys($team, $old, true)) <= 1) $this->picks[$id]['driver'] = null;
+    }
+
+    /** Owner 2026-12-03: party id => ['title', 'issues' => exact warnings, 'can' => whether the owner may go ahead]. */
+    #[Locked] public array $clashes = [];
+    /** The question «seguir adelante o hacer cambios» is on screen. */
+    public bool $asking = false;
+
+    public function saveAll(): void { $this->persist(null); }
+
+    /** «Seguir adelante» with one party: only a clash the owner was shown can be authorized. */
+    public function saveOverride(int $eventId): void { $this->persist([$eventId]); }
+
+    public function saveOverrideAll(): void { $this->persist(array_keys($this->clashes)); }
+
+    public function keepEditing(): void { $this->asking = false; }
+
+    /** @param list<int>|null $authorized null = save the whole week; ids = save exactly those parties, authorized by the owner */
+    private function persist(?array $authorized): void
+    {
+        $override = $authorized !== null;
+        if ($override) $authorized = array_values(array_filter($authorized, fn ($id) => $this->clashes[$id]['can'] ?? false));
+        $before = $override ? array_diff_key($this->clashes, array_flip($authorized)) : [];
+        $queue = $this->events()->filter(fn ($e) => isset($this->picks[$e->id]) && (! $override || in_array($e->id, $authorized, true)))->values();
+        $ok = 0; $saved = []; $failed = [];
+        // A second pass: moving someone from one party to another works in either order, once the other party released them.
+        for ($pass = 1; $pass <= 2 && $queue->isNotEmpty(); $pass++) {
+            $retry = []; $wrote = false;
+            foreach ($queue as $e) {
+                // What is already saved as it is on screen (a clash the owner authorized before included) is not asked again.
+                if (! $override && $this->unchanged($e)) { $ok++; $saved[] = $e->id; continue; }
+                try {
+                    $pk = $this->picks[$e->id];
+                    app(AssignEventTeam::class)->execute(Filament::auth()->user(), $e->id, ['expected_plan_version' => $this->versions[$e->id] ?? 0,
+                        'people' => $pk['people'], 'costumes' => $pk['costumes'], 'driver' => $pk['driver'] ?: null, ...($override ? ['override' => true] : [])], $this->keys[$e->id]);
+                    $ok++; $wrote = true; $saved[] = $e->id; unset($failed[$e->id]);
+                } catch (RecordWriteRejected $x) {
+                    $failed[$e->id] = ['title' => $e->title, 'issues' => $x->issues ?: [$x->getMessage()], 'can' => $x->issues !== []];
+                    if ($x->issues !== []) $retry[] = $e;
+                } catch (ValidationException|AuthorizationException $x) {
+                    $failed[$e->id] = ['title' => $e->title, 'issues' => [$x instanceof ValidationException ? (string) collect($x->errors())->flatten()->first() : $x->getMessage()], 'can' => false];
+                } catch (\Throwable $x) {
+                    report($x); // one party's failure never loses the rest of the board
+                    $failed[$e->id] = ['title' => $e->title, 'issues' => ['No se pudo guardar por un error del sistema. Lo que elegiste sigue en pantalla; intenta otra vez.'], 'can' => false];
+                }
             }
+            $queue = collect($wrote && ! $override ? $retry : []);
         }
-        // A party that did not save keeps what the owner chose (so «Guardar de todas formas» saves exactly that).
-        $keep = array_intersect_key($this->picks, $failed);
+        // Whatever did not save (or was not part of this save) keeps exactly what the owner chose.
+        $keep = array_diff_key($this->picks, array_flip($saved)); $why = $this->why;
         $this->load();
         foreach ($keep as $id => $pick) if (isset($this->picks[$id])) $this->picks[$id] = $pick;
-        if ($errors) Notification::make()->warning()->title($ok.' guardadas · '.count($errors).' con problema')->body(implode("\n", $errors))->persistent()->send();
-        else Notification::make()->success()->title('Equipo guardado')->body($ok.' fiestas. Cada persona ya lo ve en su enlace del staff.')->send();
-        if ($ok && ! $errors) $this->showSummary = true; // owner 2026-12-01: after saving, show how everything ended up (a clash stays on the board)
+        $this->why = array_diff_key($why, array_flip($saved));
+        $this->clashes = array_intersect_key($failed + $before, $this->picks);
+        $this->asking = $this->clashes !== [];
+        $this->showSummary = $ok > 0 && ! $this->asking; // owner 2026-12-01: after saving, show how everything ended up
+        if ($ok) Notification::make()->success()->title('Equipo guardado')->body($ok.' '.($ok === 1 ? 'fiesta' : 'fiestas').'. Cada persona ya lo ve en su enlace del staff.')->send();
+    }
+
+    /** The party on screen is exactly the saved plan. */
+    private function unchanged(Event $e): bool
+    {
+        $c = TeamSlots::current($e);
+        if ($c['version'] === 0 || $c['version'] !== ($this->versions[$e->id] ?? 0)) return false;
+        $need = TeamSlots::for($e); $p = $this->picks[$e->id]; $n = fn ($v) => (string) ($v ?? '');
+        foreach ($need['people'] as $s) if ($n($p['people'][$s['key']] ?? null) !== $n($c['people'][$s['key']] ?? null)) return false;
+        foreach ($need['costumes'] as $s) foreach (['unit_id', 'wearer_id'] as $f) if ($n($p['costumes'][$s['key']][$f] ?? null) !== $n($c['costumes'][$s['key']][$f] ?? null)) return false;
+        // A removed seat or character in the saved plan must be written again.
+        if (array_diff(array_keys($c['people']), array_column($need['people'], 'key')) !== [] || array_diff(array_keys($c['costumes']), array_column($need['costumes'], 'key')) !== []) return false;
+
+        return $n($p['driver'] ?? null) === $n($c['driver']);
     }
 
     /** Audit 2026-11-04: an empty week offers a jump to the next week with a confirmed party. */
@@ -321,7 +368,7 @@ class WeekendPlan extends Page
             // Owner 2026-12-01: a costume travels with its team from one party to the next; only an overlap blocks it (saving checks the same).
             $cos = collect($need['costumes'])->map(fn ($s) => [...$s, 'units' => $costumes->filter(fn ($u) => (int) $u->character_id === $s['character_id'])->mapWithKeys(function ($u) use ($e) {
                     $holds = TeamSlots::costumeHolds($u, $e);
-                    if ($holds === null) return [];
+                    if ($holds === null) return [$u->id => $u->name.' · ocupado: '.TeamSlots::clash($u, $e, 0)]; // choosable: saving asks
                     $by = collect($holds)->map(fn ($r) => $r->event?->title)->filter()->implode(', ');
                     return [$u->id => $u->name.($by !== '' ? ' · apartado para '.Str::limit($by, 40) : '')];
                 })->all(),
@@ -330,7 +377,7 @@ class WeekendPlan extends Page
             $team = array_filter([...array_values($p['people']), ...array_column($p['costumes'], 'wearer_id')], fn ($v) => $v && $v !== 'none');
             $drivers = $staff->whereIn('id', $team)->filter(fn ($r) => MatchEventResources::driver($r))->pluck('name', 'id')->all();
             // Owner 2026-12-01: anyone free who drives can be picked, even if not on the team (the team's driver stays the default).
-            $otherDrivers = $free->whereNotIn('id', $team)->filter(fn ($r) => MatchEventResources::driver($r))->pluck('name', 'id')->all();
+            $otherDrivers = $sorted->whereNotIn('id', $team)->filter(fn ($r) => MatchEventResources::driver($r))->mapWithKeys(fn ($r) => [$r->id => $r->name.(isset($busy[$r->id]) ? ' · ocupado: '.$busy[$r->id] : '')])->all();
             // Owner 2026-12-01: someone on the team who does not usually drive can still go on their own (only when the owner picks it).
             $teamNonDrivers = $staff->whereIn('id', $team)->reject(fn ($r) => MatchEventResources::driver($r))->pluck('name', 'id')->all();
             $paintGap = in_array('face_painter', $need['team_skills'] ?? [], true) && $team !== [] && ! $staff->whereIn('id', $team)->contains(fn ($r) => in_array('face_painter', $r->skills ?? [], true));

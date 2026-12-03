@@ -33,9 +33,9 @@
                         <span @class(['wtp-chip', 'ok' => $p['missing'] === 0])>{{ $p['missing'] === 0 ? 'Completo' : 'Faltan '.$p['missing'] }}</span>
                     </header>
                     @if ($clash = $clashes[$p['id']] ?? null)
-                        <div class="wtp-clash" role="alert"><b>Choque:</b> {{ $clash }}
-                            <div class="wtp-clash-actions"><span class="wtp-muted">Cámbialo, o si sabes que sí se puede:</span>
-                                <button type="button" class="wtp-rep" wire:click="saveOverride({{ $p['id'] }})" wire:confirm="Vas a guardar este equipo aunque el CRM ve un choque. ¿Seguro?">Guardar de todas formas</button></div></div>
+                        <div class="wtp-clash" role="alert"><b>No se ha guardado. {{ $clash['can'] ? 'Choques:' : 'Problema:' }}</b>
+                            <ul>@foreach ($clash['issues'] as $issue)<li>{{ $issue }}</li>@endforeach</ul>
+                            @if ($clash['can'])<div class="wtp-clash-actions"><button type="button" class="wcal-btn on" wire:click="saveOverride({{ $p['id'] }})" wire:loading.attr="disabled">Seguir adelante</button></div>@endif</div>
                     @endif
                     @foreach ($p['seats'] as $s)
                         <div class="wtp-seat"><span>{{ $s['label'] }}</span>
@@ -76,5 +76,26 @@
     @empty
         <div class="wtp-empty">No hay fiestas confirmadas esta semana.@if ($next = $this->nextWeekWithParties()) <button type="button" class="wcal-btn" wire:click="shiftWeek({{ $next['weeks'] }})">Ir a la próxima: {{ $next['label'] }}</button>@endif</div>
     @endforelse
+    @endif
+    @if ($asking && $clashes)
+        @php($can = collect($clashes)->where('can', true)->count())
+        <div class="wtp-ask" role="dialog" aria-modal="true" aria-labelledby="wtp-ask-t" x-data x-init="$nextTick(() => $refs.edit.focus())" @keydown.escape.window="$wire.keepEditing()">
+            <div class="wtp-ask-box">
+                <h3 id="wtp-ask-t">{{ $can ? '¿Seguir adelante o hacer cambios?' : 'Hay algo por corregir' }}</h3>
+                <p class="wtp-muted">{{ count($clashes) === 1 ? 'Esta fiesta todavía no se ha guardado:' : 'Estas '.count($clashes).' fiestas todavía no se han guardado:' }}</p>
+                <div class="wtp-ask-list">
+                    @foreach ($clashes as $id => $c)
+                        <section wire:key="ask-{{ $id }}"><b>{{ $c['title'] }}</b>
+                            <ul>@foreach ($c['issues'] as $issue)<li>{{ $issue }}</li>@endforeach</ul>
+                            @if ($c['can'] && count($clashes) > 1)<button type="button" class="wtp-rep" wire:click="saveOverride({{ $id }})" wire:loading.attr="disabled">Seguir adelante solo con esta</button>@endif
+                        </section>
+                    @endforeach
+                </div>
+                <div class="wtp-ask-foot">
+                    <button type="button" class="wcal-btn" x-ref="edit" wire:click="keepEditing">Hacer cambios</button>
+                    @if ($can)<button type="button" class="wcal-btn on" wire:click="saveOverrideAll" wire:loading.attr="disabled">{{ $can > 1 ? 'Seguir adelante con todas' : 'Seguir adelante' }}</button>@endif
+                </div>
+            </div>
+        </div>
     @endif
 </x-filament-panels::page>

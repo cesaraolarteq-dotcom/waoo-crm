@@ -1,3 +1,9 @@
+## 2026-12-03 · Claude · claude/team-plan-fixes-1201 · El dueño decide: choques del equipo
+- Every weekend-plan rule (busy, route, skill, costume in use/fit/wearer, missing address, face paint, paid-hold completeness) is a listed warning; the owner authorizes it (`override`, audit `authorized_issues`). Still refused: past/unconfirmed party, stale plan version, non-staff/non-costume ids, tampered hold evidence.
+- `WeekendPlan`: one dialog «¿Seguir adelante o hacer cambios?» with all clashes; authorizing one party keeps unsaved picks of the others; unchanged parties are not re-asked; second pass for swaps; a person who leaves the team stops being its driver; unexpected errors keep the board.
+- Paid joint hold: rows are left untouched when its verification fails or a team member is blocked.
+- Files: AssignEventTeam, TeamSlots, RescheduleTransfers (all problems listed), RecordWriteRejected (`issues`), WeekendPlan + view + CSS. Tests: WeekendPlanTest. Pending Codex review (override over paid holds).
+
 ## 2026-11-27 · Claude → Codex · Arreglo de calendario en el CRM real + punto 8 nuevo
 **En el CRM real ahora: `3338530`** (rama `claude/hotfix-calendar-1127`, base ee1c30f, con «súbelo» de César). Ya está unido a esta rama.
 - Problema: cada fiesta importada de HoneyBook se contaba dos veces, una como evento del CRM y otra como entrada del calendario iCal. Por eso el 12 dic mostraba 8 fiestas cuando eran 4. Además el solver se quedaba sin presupuesto (`evaluation_budget`) y la web se quedaba sin horarios.

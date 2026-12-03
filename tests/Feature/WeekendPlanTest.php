@@ -499,9 +499,64 @@ class WeekendPlanTest extends TestCase
         $partyB = collect(Livewire::test(\App\Filament\Pages\WeekendPlan::class)->instance()->board()['days'])->flatMap(fn ($d) => $d['parties'])->firstWhere('id', $b->id);
         $this->assertStringContainsString('ocupado: «'.$a->title.'»', $partyB['seats'][0]['options'][$cesar]);
         $page = Livewire::test(\App\Filament\Pages\WeekendPlan::class)->set("picks.{$b->id}.people.$eb", $cesar)->call('saveAll');
-        $page->assertSee('Choque:')->assertSee('César ya tiene «'.$a->title.'»')->assertSee('(se cruzan)')->assertSee('Guardar de todas formas')->assertSet('showSummary', false);
-        $page->call('saveOverride', $b->id)->assertDontSee('Choque:');
+        $page->assertSee('¿Seguir adelante o hacer cambios?')->assertSee('César ya tiene «'.$a->title.'»')->assertSee('(se cruzan)')->assertSee('Hacer cambios')->assertSet('showSummary', false);
+        $page->call('saveOverride', $b->id)->assertDontSee('Choques:')->assertSet('clashes', [])->assertSet('asking', false);
         $this->assertTrue(ResourceReservation::where('event_id', $b->id)->where('resource_id', $cesar)->exists());
         $this->assertTrue(DB::table('audit_entries')->where('action', 'event.team_assigned')->where('subject_id', $b->id)->get()->contains(fn ($x) => (json_decode($x->after, true)['owner_override'] ?? false) === true));
+    }
+
+    /** Two parties at the same time, both with the same person, both authorized: saved for good and never asked again. */
+    public function test_authorized_clashes_in_both_directions_stay_saved_and_are_not_asked_again(): void
+    {
+        $a = $this->party('2026-11-07 14:00'); $b = $this->party('2026-11-07 14:30'); $c = $this->party('2026-11-08 14:00');
+        $cesar = Resource::where('code', 'CESAR')->value('id'); $luis = Resource::where('code', 'LUIS-PEREZ')->value('id');
+        [$a1, $a2] = array_column(TeamSlots::for($a)['people'], 'key'); [$b1, $b2] = array_column(TeamSlots::for($b)['people'], 'key');
+        [, $c2] = array_column(TeamSlots::for($c)['people'], 'key');
+        $this->save($a, ['people' => [$a1 => $cesar]]);
+        $this->save($b, ['people' => [$b2 => $luis]]);
+        $page = Livewire::test(\App\Filament\Pages\WeekendPlan::class)
+            ->set("picks.{$a->id}.people.$a2", $luis)->set("picks.{$b->id}.people.$b1", $cesar)->call('saveAll');
+        $this->assertCount(2, $page->get('clashes'));
+        // Authorizing one keeps what was chosen in the other, and still asks about it.
+        $page->set("picks.{$c->id}.people.$c2", $luis)->call('saveOverride', $a->id)->assertSet('asking', true)
+            ->assertSet("picks.{$b->id}.people.$b1", $cesar)->assertSet("picks.{$c->id}.people.$c2", $luis);
+        $this->assertSame([$b->id], array_keys($page->get('clashes')));
+        $page->call('saveOverrideAll')->assertSet('clashes', []);
+        foreach ([$a, $b] as $e) foreach ([$cesar, $luis] as $id) $this->assertDatabaseHas('resource_reservations', ['event_id' => $e->id, 'resource_id' => $id]);
+        $page->call('toggleSummary')->call('saveAll')->assertSet('clashes', [])->assertSet('showSummary', true);
+        // Reopened later: still not asked, while a new change in one of them is.
+        Livewire::test(\App\Filament\Pages\WeekendPlan::class)->call('saveAll')->assertSet('clashes', []);
+        $this->assertSame(2, EventTeamPlan::where('event_id', $a->id)->value('version'));
+    }
+
+    public function test_moving_a_person_to_an_earlier_party_saves_without_any_clash(): void
+    {
+        $a = $this->party('2026-11-07 14:00'); $b = $this->party('2026-11-07 14:30'); $cesar = Resource::where('code', 'CESAR')->value('id');
+        [$ka] = array_column(TeamSlots::for($a)['people'], 'key'); [$kb] = array_column(TeamSlots::for($b)['people'], 'key');
+        $this->save($b, ['people' => [$kb => $cesar]]);
+        Livewire::test(\App\Filament\Pages\WeekendPlan::class)->set("picks.{$a->id}.people.$ka", $cesar)->set("picks.{$b->id}.people.$kb", null)
+            ->call('saveAll')->assertSet('clashes', []);
+        $this->assertDatabaseHas('resource_reservations', ['event_id' => $a->id, 'resource_id' => $cesar]);
+        $this->assertDatabaseMissing('resource_reservations', ['event_id' => $b->id, 'resource_id' => $cesar]);
+    }
+
+    public function test_every_planning_rule_is_listed_at_once_and_can_be_authorized(): void
+    {
+        $a = $this->party('2026-11-07 14:00', elsa: true); $b = $this->party('2026-11-07 14:30', elsa: true);
+        $b->update(['address' => null]);
+        $cesar = Resource::where('code', 'CESAR')->value('id'); $unit = Resource::where('code', 'ELSA-1')->value('id');
+        $ca = TeamSlots::for($a)['costumes'][0]['key']; $cb = TeamSlots::for($b)['costumes'][0]['key']; [, $host] = array_column(TeamSlots::for($b)['people'], 'key');
+        $this->save($a, ['people' => [], 'costumes' => [$ca => ['unit_id' => $unit, 'wearer_id' => null]]]);
+        $page = Livewire::test(\App\Filament\Pages\WeekendPlan::class)->set("picks.{$b->id}.people.$host", $cesar)
+            ->set("picks.{$b->id}.costumes.$cb", ['unit_id' => $unit, 'wearer_id' => $cesar])->call('saveAll');
+        $this->assertTrue($page->get('clashes')[$b->id]['can']);
+        $this->assertGreaterThanOrEqual(3, count($page->get('clashes')[$b->id]['issues']));
+        $page->assertSee('ya está en otra fiesta')->assertSee('Completa dirección')->call('saveOverride', $b->id)->assertSet('clashes', []);
+        foreach ([$unit, $cesar] as $id) $this->assertDatabaseHas('resource_reservations', ['event_id' => $b->id, 'resource_id' => $id]);
+        $this->assertDatabaseHas('resource_reservations', ['event_id' => $a->id, 'resource_id' => $unit]);
+        // A party that was never shown as a clash cannot be authorized blindly.
+        $v = EventTeamPlan::where('event_id', $a->id)->value('version');
+        $page->call('saveOverride', $a->id);
+        $this->assertSame($v, EventTeamPlan::where('event_id', $a->id)->value('version'));
     }
 }
