@@ -81,6 +81,11 @@ final class ReceiveWebsiteLead
     private function retry(LeadSubmission $submission, string $hash): Lead
     {
         RecordWriteRejected::unless(hash_equals($submission->payload_sha256, $hash), 409, 'Idempotency key already used.');
-        return Lead::where('lead_submission_id', $submission->id)->firstOrFail();
+        $lead = Lead::where('lead_submission_id', $submission->id)->firstOrFail();
+        if ($lead->created_at->gte(now()->subDay())) {
+            LeadAlert::plan($lead->setRelation('submission', $submission));
+        }
+
+        return $lead;
     }
 }
