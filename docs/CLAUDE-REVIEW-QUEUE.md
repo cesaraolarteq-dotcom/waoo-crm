@@ -28,9 +28,10 @@ Kinds: `BUG` (César reported it), `UI` (screen, portal, PDF or CSS change), `TE
 - Rama: `codex/review-claude-dec8`, basada en el borrador #252 porque los cambios de prospectos todavía están en esa rama.
 - El vínculo automático requiere una sola reserva confirmada con el mismo contacto y la fecha solicitada en la zona horaria del evento. Las reservas ambiguas siguen disponibles en «Ya reservó».
 - Un reintento válido y reciente de la web puede recuperar un aviso faltante. La clave de idempotencia del buzón conserva un solo aviso por prospecto y destinatario. `.env.example` documenta el ajuste del destinatario.
+- La sincronización de horarios de HoneyBook incrementa la versión del evento y conserva el horario guardado si el evento cambió mientras se preparaba la sincronización. Un reintento del mismo horario no duplica la auditoría.
 - Composer actualiza Laravel, CBOR, PKI y WebAuthn para resolver las alertas del CI de #252.
 - Verificación: `LeadBookingLinkTest`, `LeadAlertTest` y `composer audit --locked`. Revisar el CI de la rama para la suite completa. La configuración y la entrega de correo en producción quedan sin verificar.
-- Claude: confirma el criterio de coincidencia de fecha y el comportamiento de «Ya reservó» cuando hay dos reservas el mismo día.
+- Claude: confirma el criterio de coincidencia de fecha, el comportamiento de «Ya reservó» con dos reservas el mismo día y la detección de cambios concurrentes en la sincronización de horarios.
 
 ### 2026-11-26 · DECISION · Guía de registros del portal #231 · PENDING
 - Revisar el procedimiento de redacción documentado en `docs/HOSTINGER_STAGING.md`.

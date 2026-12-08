@@ -57,17 +57,24 @@ class HoneyBookSyncTest extends TestCase
         $s = \Carbon\CarbonImmutable::parse('2030-12-07 16:00', 'America/Chicago')->utc();
         $e = \App\Models\Event::create(['customer_id' => $c->id, 'title' => 'Waoo Elsa', 'starts_at' => $s, 'ends_at' => $s->addHours(3), 'timezone' => 'America/Chicago', 'address' => '1 Main St', 'setup_minutes' => 15, 'breakdown_minutes' => 15, 'travel_fee_cents' => 0]);
         $e->status = 'capacity_reserved'; $e->save();
+        $e->refresh();
+        $originalVersion = $e->version;
+        $staleEvent = clone $e;
         $unit = \App\Models\Resource::create(['code' => 'X1', 'name' => 'Ana', 'kind' => 'staff', 'status' => 'active', 'skills' => ['host']]);
         \App\Models\ResourceReservation::create(['event_id' => $e->id, 'resource_id' => $unit->id, 'starts_at' => $e->starts_at, 'ends_at' => $e->ends_at]);
         $sync = app(\App\Services\Imports\HoneyBookSync::class);
         $apply = (new \ReflectionClass($sync))->getMethod('applyTime');
         $this->assertTrue($apply->invoke($sync, $e, ['start_time' => '15:30', 'end_time' => '18:30'], 'Waoo Elsa'));
         $e->refresh();
+        $this->assertSame($originalVersion + 1, $e->version);
         $this->assertSame('15:30', $e->starts_at->setTimezone('America/Chicago')->format('H:i'));
         $this->assertSame('18:30', $e->ends_at->setTimezone('America/Chicago')->format('H:i'));
         $this->assertTrue(\App\Models\ResourceReservation::where('event_id', $e->id)->first()->starts_at->equalTo($e->starts_at));
         $this->assertDatabaseHas('audit_entries', ['action' => 'event.honeybook_time_synced']);
         $this->assertTrue($apply->invoke($sync, $e, ['start_time' => '15:30', 'end_time' => '18:30'], 'Waoo Elsa')); // next sync: already applied
+        $this->assertFalse($apply->invoke($sync, $staleEvent, ['start_time' => '14:30', 'end_time' => '17:30'], 'Waoo Elsa'));
+        $this->assertSame($originalVersion + 1, $e->fresh()->version);
+        $this->assertDatabaseCount('audit_entries', 1);
         $this->assertFalse($apply->invoke($sync, $e, ['start_time' => '18:30', 'end_time' => '15:30'], 'Waoo Elsa')); // nonsense stays for review
         $set = (new \ReflectionClass($sync))->getMethod('characterSet');
         $this->assertSame($set->invoke($sync, 'Elsa, Anna, Olaf'), $set->invoke($sync, 'Olaf & Elsa y Ana'));
