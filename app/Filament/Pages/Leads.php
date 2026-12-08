@@ -75,6 +75,18 @@ class Leads extends Page
         return $n ? (string) $n : null;
     }
 
+    /** Owner 2026-11-26: «Sin terminar» — forms left halfway (name + phone), to follow up by WhatsApp. */
+    public function drafts(): array
+    {
+        return \App\Services\Leads\ReceiveLeadDraft::open();
+    }
+
+    public function dismissDraft(int $id): void
+    {
+        \Illuminate\Support\Facades\DB::table('lead_drafts')->where('id', $id)->whereNull('dismissed_at')->update(['dismissed_at' => now(), 'updated_at' => now()]);
+        Notification::make()->title('Listo, ya no aparece aquí.')->success()->send();
+    }
+
     public function rows(): array
     {
         $page = app(ReadLeads::class)->index(Filament::auth()->user(), [...(array_key_exists($this->status, self::STATUS) ? ['status' => $this->status] : []),
@@ -129,6 +141,35 @@ class Leads extends Page
             });
     }
 
+    /** Owner 2026-12-08: the client booked apart from this lead (Reserva rápida, quote, HoneyBook): pick that booking. */
+    public function bookedAction(): Action
+    {
+        return Action::make('booked')->label('Ya reservó')->icon('heroicon-o-calendar-days')->color('gray')->size('sm')
+            ->mountUsing(function (array $arguments, $schema) {
+                $lead = Lead::findOrFail((int) ($arguments['id'] ?? 0));
+                $this->editingLeadId = $lead->id;
+                $this->editingLeadVersion = $lead->version;
+                $schema->fill(['event_id' => array_key_first(\App\Services\Leads\LinkLeadBooking::choices($lead))]);
+            })
+            ->modalHeading('¿Con cuál reserva contrató?')
+            ->modalDescription('El prospecto queda «Reservado» y conectado a esa reserva. No se crea otra reserva.')
+            ->schema([
+                Select::make('event_id')->label('Reserva')->native(false)->searchable()->required()
+                    ->options(fn () => $this->editingLeadId ? \App\Services\Leads\LinkLeadBooking::choices(Lead::findOrFail($this->editingLeadId)) : [])
+                    ->helperText('Primero salen las reservas con el mismo teléfono o correo. Si no está, búscala por nombre.'),
+            ])
+            ->modalSubmitActionLabel('Marcar como reservado')
+            ->action(function (array $data, Action $action) {
+                try {
+                    app(\App\Services\Leads\LinkLeadBooking::class)->execute(Filament::auth()->user(), (int) $this->editingLeadId, (int) $data['event_id'], (int) $this->editingLeadVersion);
+                } catch (RecordWriteRejected $e) {
+                    Notification::make()->danger()->title('No se guardó')->body($e->getMessage())->persistent()->send();
+                    $action->halt();
+                }
+                Notification::make()->success()->title('Marcado como reservado')->body('Lo encuentras en «Reservados».')->send();
+            });
+    }
+
     public function updateAction(): Action
     {
         return Action::make('update')->label('Actualizar')->icon('heroicon-o-pencil-square')->color('gray')->size('sm')
@@ -143,7 +184,7 @@ class Leads extends Page
             ->schema([
                 Select::make('status')->label('Estado')->native(false)->options(array_diff_key(self::STATUS, ['booked' => 1]))->live()
                     ->disabled(fn () => Lead::find($this->editingLeadId)?->status === 'booked')
-                    ->helperText('“Reservado” se pone solo cuando la reserva rápida se guarda.'),
+                    ->helperText('“Reservado” se pone solo al guardar la reserva, o con «Ya reservó».'),
                 // Owner 2026-10-28: a lost lead says why, so Reportes can show what Waoo is losing.
                 Select::make('lost_reason')->label('¿Por qué se perdió?')->native(false)->options(\App\Models\LeadLossReason::LABELS)
                     ->visible(fn ($get) => $get('status') === 'lost')->required(fn ($get) => $get('status') === 'lost'),

@@ -61,6 +61,63 @@ class HoneyBookMoneyResyncTest extends TestCase
         return app(CommitHoneyBookEvent::class)->execute($this->owner, $batch->id, $row->id, $input, $key ?? (string)Str::uuid());
     }
 
+    public function test_automatic_sync_is_idempotent_and_leaves_source_changes_for_review(): void
+    {
+        $link = $this->confirmed();
+        $token = 'fictional-honeybook-sync-token-for-local-tests';
+        config(['waoo.honeybook_sync_enabled' => true, 'waoo.honeybook_sync_token_sha256' => hash('sha256', $token),
+            'waoo.honeybook_sync_actor_id' => $this->owner->id]);
+        $sync = function (array $source) use ($token) {
+            $file = $this->futureFile([$this->futureRow($source)]);
+            return $this->call('POST', '/sync/honeybook', [], [], [], ['HTTP_AUTHORIZATION' => 'Bearer '.$token], $file->getContent());
+        };
+
+        $payment = ['amount_paid' => '90.00', 'balance' => '30.00',
+            'payments' => '2026-10-01|70.00|Zelle;2026-10-02|-10.00|source adjustment;2026-10-16|30.00|Cash'];
+        $sync($payment)->assertOk()->assertJsonPath('counts.payments_updated', 1);
+        $revision = $link->fresh()->current_revision_id;
+        $sync($payment)->assertOk()->assertJsonPath('counts.unchanged', 1);
+        foreach ([[], ['status' => 'cancelled', ...$payment], ['services' => 'Different fictional package', ...$payment]] as $change) {
+            $sync($change)->assertOk()->assertJsonPath('counts.review', 1)->assertJsonPath('counts.payments_updated', 0);
+            $this->assertSame($revision, $link->fresh()->current_revision_id);
+        }
+    }
+
+    /** Owner 2026-12-03: a team/costume change in the CRM, a guessed character or a separator never holds back a time or a payment. */
+    public function test_automatic_sync_applies_time_and_payments_without_false_alarms(): void
+    {
+        foreach (['Elsa', 'Anna', 'Olaf'] as $name) \App\Models\Character::create(['name' => $name, 'active' => true]);
+        $guess = (new \ReflectionClass(\App\Services\Imports\HoneyBookSync::class))->getMethod('guessCharacters');
+        $this->assertEqualsCanonicalizing(['Elsa', 'Anna', 'Olaf'], explode(', ', $guess->invoke(app(\App\Services\Imports\HoneyBookSync::class), 'Waoo Elsa, Ana and Olaf 12/05 Lucía Hernández')));
+        $this->assertSame('Elsa', $guess->invoke(app(\App\Services\Imports\HoneyBookSync::class), 'Star Elsa 12/05 Ana Hernández'));
+        $link = $this->confirmed(['project_name' => 'Waoo Elsa, Ana and Olaf', 'characters' => 'Elsa, Anna, Olaf', 'services' => 'Historical Package + Extra']);
+        $token = 'fictional-honeybook-sync-token-for-local-tests';
+        config(['waoo.honeybook_sync_enabled' => true, 'waoo.honeybook_sync_token_sha256' => hash('sha256', $token), 'waoo.honeybook_sync_actor_id' => $this->owner->id]);
+        $base = ['project_name' => 'Waoo Elsa, Ana and Olaf', 'characters' => '', 'services' => 'Historical Package; Extra'];
+        $sync = fn (array $source) => $this->call('POST', '/sync/honeybook', [], [], [], ['HTTP_AUTHORIZATION' => 'Bearer '.$token], $this->futureFile([$this->futureRow([...$base, ...$source])])->getContent());
+        $at = fn () => Event::findOrFail($link->event_id)->starts_at->setTimezone('America/Chicago')->format('H:i');
+        $sync([])->assertOk()->assertJsonPath('status', 'ok')->assertJsonPath('counts.unchanged', 1);
+
+        // The time moves even when something else still needs review.
+        $sync(['start_time' => '14:30', 'end_time' => '15:30', 'event_address' => '9 Other Fictional St TX'])->assertOk()->assertJsonPath('counts.review', 1)->assertJsonPath('counts.time_updated', 1);
+        $this->assertSame('14:30', $at());
+        $sync(['start_time' => '14:30', 'end_time' => '15:30'])->assertOk()->assertJsonPath('status', 'ok')->assertJsonPath('counts.unchanged', 1);
+
+        // The party's costume/equipment was changed in the CRM and the time moved: a new payment is still recorded.
+        Event::findOrFail($link->event_id)->reservations()->orderBy('id')->first()->delete();
+        $payment = ['amount_paid' => '90.00', 'balance' => '30.00', 'payments' => '2026-10-01|70.00|Zelle;2026-10-02|-10.00|source adjustment;2026-10-16|30.00|Cash'];
+        $sync(['start_time' => '14:30', 'end_time' => '15:30', ...$payment])->assertOk()->assertJsonPath('status', 'ok')->assertJsonPath('counts.payments_updated', 1);
+        $this->assertSame(9000, ImportedAgreement::summary($link->event_id)['net_received_cents']);
+        // HoneyBook goes back to the first time: the CRM follows.
+        $sync($payment)->assertOk()->assertJsonPath('status', 'ok');
+        $this->assertSame('15:00', $at());
+        // A renamed project that names other characters is a real change.
+        $sync(['project_name' => 'Waoo Olaf', ...$payment])->assertOk()->assertJsonPath('counts.review', 1);
+        // The manual review screen still reports the operational change.
+        [, , $view] = $this->update($base + ['characters' => 'Elsa, Anna, Olaf']);
+        $this->assertSame('blocked', $view['kind']);
+    }
+
     public function test_confirmed_money_update_appends_source_only_and_preserves_all_operational_and_bank_evidence(): void
     {
         $link = $this->confirmed();

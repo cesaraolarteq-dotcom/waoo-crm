@@ -7,7 +7,8 @@ use RuntimeException;
 
 final class RecordWriteRejected extends RuntimeException
 {
-    public function __construct(public readonly int $status, string $message)
+    /** @param list<string> $issues warnings the owner may authorize (empty = the write itself is not possible) */
+    public function __construct(public readonly int $status, string $message, public readonly array $issues = [])
     {
         parent::__construct($message);
     }

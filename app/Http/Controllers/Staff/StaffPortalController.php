@@ -40,7 +40,7 @@ final class StaffPortalController
     {
         StaffGuard::transport($request);
         abort_if($request->user()!==null || $request->session()->has('portal_grant_id'),403,'Abre este enlace en una sesión separada.');
-        $data=$request->validate(['token'=>'required|string|regex:/^[A-Za-z0-9_-]{43}$/D']);
+        $data=$request->validate(['token'=>['required','string','regex:'.StaffGuard::LINK_TOKEN]]);
         $hint=StaffAccessGrant::where('token_hash',hash('sha256',$data['token']))->first();
         abort_unless($hint,401,'Este acceso no es válido.');
         $token=StaffGuard::token();

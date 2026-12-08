@@ -6,7 +6,7 @@ use App\Services\Staff\{IssueStaffGrant, SaveStaffIdentity, StaffContext};
 use App\Services\Team\{AssignEventTeam, SuggestWeekendTeams, TeamSlots};
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\{Http, Mail};
 use Illuminate\Support\Str;
 use Livewire\Livewire;
@@ -15,7 +15,15 @@ use Tests\TestCase;
 /** Owner 2026-11-03: staff confirm their party and say on Monday which days they can work (Saturday first); the plan uses it. */
 class StaffAnswersTest extends TestCase
 {
-    use RefreshDatabase;
+    use DatabaseMigrations;
+
+    protected function tearDown(): void
+    {
+        // Disposable synthetic fixtures only; preserve the production rollback guard.
+        if ($this->app && \Illuminate\Support\Facades\Schema::hasTable('event_team_plans')) \Illuminate\Support\Facades\DB::table('event_team_plans')->delete();
+        parent::tearDown();
+    }
+
 
     private User $owner; private ServiceVariant $waoo; private PriceVersion $price; private int $n = 0;
 
@@ -70,7 +78,7 @@ class StaffAnswersTest extends TestCase
         $s = app(SuggestWeekendTeams::class)->execute([$sat]);
         $this->assertSame($this->id('SOFIA-MENDEZ'), array_values($s[$sat->id]['people'])[0], 'María said she cannot work Saturday.');
         $this->actingAs($this->owner);
-        Livewire::test(\App\Filament\Pages\WeekendPlan::class)->assertSee('María González · dijo que no')->assertSee('0</b> pueden', false);
+        Livewire::test(\App\Filament\Pages\WeekendPlan::class)->assertSee('dijo que no')->assertSee('María González')->assertSee('\u0022s\u0022:\u0022no\u0022', false)->assertSee('0</b> pueden', false);
     }
 
     public function test_staff_confirm_or_decline_and_the_owner_replaces(): void
@@ -81,7 +89,9 @@ class StaffAnswersTest extends TestCase
         $cookie = $this->login($this->id('MARIA-GONZALEZ'));
         $this->withCookie(StaffContext::COOKIE, $cookie)->get('/staff')->assertOk()->assertSee('¿Confirmas esta fiesta?')->assertSee('Confirmo');
         $this->withoutMiddleware(ValidateCsrfToken::class);
-        $this->withCookie(StaffContext::COOKIE, $cookie)->post('/staff/respuesta', ['event_id' => $sat->id, 'answer' => 'no', 'note' => 'Tengo examen'])->assertRedirect('/staff');
+        // Owner 2026-12-01: the no-referrer staff page makes the browser send «Origin: null»; a foreign origin is still refused.
+        $this->withCookie(StaffContext::COOKIE, $cookie)->withHeader('Origin', 'https://evil.invalid')->post('/staff/respuesta', ['event_id' => $sat->id, 'answer' => 'no'])->assertForbidden();
+        $this->withCookie(StaffContext::COOKIE, $cookie)->withHeader('Origin', 'null')->post('/staff/respuesta', ['event_id' => $sat->id, 'answer' => 'no', 'note' => 'Tengo examen'])->assertRedirect('/staff');
         $this->withCookie(StaffContext::COOKIE, $cookie)->get('/staff')->assertSee('Dijiste que no puedes');
         // Someone not on the team cannot answer for that party.
         $other = $this->login($this->id('SOFIA-MENDEZ'));

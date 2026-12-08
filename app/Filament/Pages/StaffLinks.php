@@ -97,6 +97,34 @@ class StaffLinks extends Page
         return $this->linkAction('reveal', 'Copiar enlace', 'heroicon-o-clipboard', 'gray', null);
     }
 
+    /** Owner 2026-12-01: give everyone the short 8-character link at once (their old long links stop working). */
+    protected function getHeaderActions(): array
+    {
+        return [Action::make('shortenAll')->label('Acortar todos los enlaces')->icon('heroicon-o-scissors')->color('gray')
+            ->visible(fn () => StaffLinksSource::live())
+            ->requiresConfirmation()->modalHeading('Acortar todos los enlaces')
+            ->modalDescription('Cada persona con enlace largo recibe uno nuevo de 8 letras. Los enlaces largos dejan de funcionar al instante: tendrás que mandarle el nuevo a cada uno.')
+            ->modalSubmitActionLabel('Acortar todos')
+            ->action(function () {
+                $done = 0; $failed = [];
+                foreach (\App\Models\StaffAccessGrant::whereNull('revoked_at')->whereNotNull('active_staff_id')->orderBy('id')->get() as $g) {
+                    $identity = \App\Models\StaffIdentity::find($g->staff_identity_id);
+                    if (! $identity) continue;
+                    try {
+                        $link = \App\Services\Staff\StaffGuard::envelope($g, $identity)['link'];
+                        if (strlen((string) substr(strrchr($link, '#'), 1)) === 8) continue;
+                        StaffLinksSource::act('rotate', Filament::auth()->user(), $g->id, (int) $g->version, (string) Str::uuid());
+                        $done++;
+                    } catch (\Throwable $e) {
+                        $failed[] = (\App\Models\Resource::whereKey($identity->resource_id)->value('name') ?? '#'.$g->id).': '.$e->getMessage();
+                    }
+                }
+                $this->newLink = null; $this->pin();
+                Notification::make()->{$failed ? 'warning' : 'success'}()->title($done.' enlaces acortados')
+                    ->body($failed ? implode("\n", $failed) : 'Copia el mensaje de cada persona y mándaselo.')->persistent()->send();
+            })];
+    }
+
     public function rotateAction(): Action
     {
         return $this->linkAction('rotate', 'Cambiar enlace', 'heroicon-o-arrow-path', 'warning',

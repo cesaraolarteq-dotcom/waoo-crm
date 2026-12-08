@@ -14,6 +14,8 @@ Route::middleware(['auth',RequireOwnerAdmin::class,'throttle:admin-api'])->prefi
     Route::get('/events/{event}/staff-instructions',[StaffController::class,'readInstructions'])->whereNumber('event');
     Route::post('/events/{event}/staff-instructions',[StaffController::class,'instructions'])->whereNumber('event');
 });
+// Owner 2026-12-01: short staff link crm.waooparty.com/s#XXXXXXXX — the browser keeps the #code through the redirect.
+Route::get('/s', fn () => redirect('/staff'))->middleware('throttle:60,1');
 Route::middleware('throttle:60,1')->prefix('staff')->group(function () {
     Route::get('/',[StaffPortalController::class,'page']);
     Route::post('/session',[StaffPortalController::class,'session'])->middleware('throttle:15,1');
