@@ -6,6 +6,7 @@ use App\Filament\Resources\Events\Pages\ViewEvent;
 use App\Models\{Customer, Event, PriceVersion, Quote, ServiceVariant, User};
 use App\Services\Quotes\CreateQuote;
 use App\Services\Records\SaveEventDraft;
+use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
@@ -25,6 +26,7 @@ class QuoteScreensTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->travelTo(CarbonImmutable::parse('2026-11-15 12:00:00', 'America/Chicago'));
         config(['waoo.sandbox_finance' => true, 'waoo.sandbox_quotes' => true]);
         $this->owner = User::factory()->create(['role' => 'owner_admin', 'active' => true, 'two_factor_secret' => encrypt('JBSWY3DPEHPK3PXP'), 'two_factor_confirmed_at' => now()]);
         $this->actingAs($this->owner);
