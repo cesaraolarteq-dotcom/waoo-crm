@@ -5,6 +5,12 @@
 - Verified: HoneyBookMoneyResyncTest 19 (3 skipped locally), HoneyBookSync, ResyncScreen, CutoverScreens.
 
 
+## 2026-12-08 — Claude — claude/team-plan-fixes-1201 — Prospecto «Reservado» when the client booked apart
+- Why: a lead only became «Reservado» via «Convertir en reserva rápida». Bookings made apart (Reserva rápida, quote, HoneyBook sync) left the lead «Nuevo»/«Contactado» (5 on the real CRM: leads 2, 4, 6, 15, 17), and «Actualizar» cannot set «Reservado».
+- What: `App\Services\Leads\LinkLeadBooking`. `sweep()` (scheduler every 5 min, `lead-booking-links`) links open leads (new/contacted/quoted, ≤120 days) to a confirmed event (capacity_reserved/completed) whose customer has the same phone (10 digits) or email, created from 1 h before the lead on; closest date to the requested one wins. Lost leads are never auto-linked. «Ya reservó» button on Prospectos (open or lost leads): pick any confirmed booking (matches first); clears the lost reason. Never creates a booking; audit `lead.booked` with `linked_by`.
+- Files: app/Services/Leads/LinkLeadBooking.php, app/Filament/Pages/Leads.php, resources/views/filament/pages/leads.blade.php, routes/console.php, tests/Feature/LeadBookingLinkTest.php.
+- Verified: LeadBookingLinkTest 4/4, LeadScreens, LeadQuote, WebsiteLeads, LeadAlert locally (MariaDB/pcntl concurrency tests skipped locally). Read-only check on the real CRM: the 5 events are capacity_reserved and created after their leads.
+
 ## 2026-12-08 — Claude — claude/team-plan-fixes-1201 — «Nueva cotización» alert from the CRM
 - Why: the website's quote email reaches sales@waooparty.com, but Hostinger's outbound filter (MailChannels) bounces its forward to Gmail as spam (Email Logs, Tubaiy 2026-12-08 08:05), so César misses requests.
 - What: `App\Services\Leads\LeadAlert` plans one owner-only email per website lead (after the lead commits; never throws), through `CampaignOutbox` + Resend, template `owner_new_lead`, idempotent per lead+recipient. Recipients: only `WAOO_LEAD_ALERT_TO` (owner: txwaooparty@gmail.com, not his personal email); MailGuard allows that address for this template only. Sent by a per-minute scheduler sweep (`lead-alerts`, only alerts < 24 h old). Internal Spanish text (owner-only, no client wording).

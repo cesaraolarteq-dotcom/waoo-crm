@@ -23,3 +23,5 @@ Schedule::command('waoo:anniversary-send')->dailyAt('10:30')->timezone('America/
 
 // Owner 2026-12-08: send «Nueva cotización» alerts within a minute of a website request.
 \Illuminate\Support\Facades\Schedule::call(fn () => \App\Services\Leads\LeadAlert::sweep())->everyMinute()->name('lead-alerts')->withoutOverlapping()->when(fn () => config('waoo.sandbox_mail') === true);
+// Owner 2026-12-08: a website lead whose client booked apart (same phone or email) becomes «Reservado» by itself.
+\Illuminate\Support\Facades\Schedule::call(fn () => \App\Services\Leads\LinkLeadBooking::sweep())->everyFiveMinutes()->name('lead-booking-links')->withoutOverlapping();

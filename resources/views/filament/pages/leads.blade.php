@@ -81,6 +81,7 @@
                                 <a class="wcal-btn" href="{{ \App\Filament\Resources\Events\EventResource::getUrl('create', ['lead' => $r->id]) }}">Crear cotización</a>
                             @endif
                         @endif
+                        @if (in_array($r->status, ['new', 'contacted', 'quoted', 'lost'], true) && ! $r->event_id){{ ($this->bookedAction)(['id' => $r->id]) }}@endif
                         @if ($r->status === 'new'){{ ($this->contactedAction)(['id' => $r->id]) }}@endif
                         {{ ($this->updateAction)(['id' => $r->id]) }}
                     </div>
