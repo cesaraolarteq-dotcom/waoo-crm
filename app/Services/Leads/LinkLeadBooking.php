@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\{DB, Log};
 
 /**
  * Owner 2026-12-08: a website lead becomes «Reservado» when the client really booked, even when the booking was made
- * apart from the lead (Reserva rápida, a quote, HoneyBook). Two ways: automatically when a confirmed booking's customer
+ * apart from the lead (Reserva rápida, a quote, HoneyBook). Two ways: automatically when exactly one confirmed booking on the requested date has a customer
  * has the same phone or email as an open lead, and by hand with «Ya reservó» (pick the booking). Never creates a booking.
  */
 final class LinkLeadBooking
@@ -43,14 +43,29 @@ final class LinkLeadBooking
             ->where('created_at', '>=', now()->subDays(self::AUTO_DAYS))->orderBy('id')->get();
         foreach ($leads as $lead) {
             try {
-                $event = self::matches($lead)->first();
-                if (! $event) continue;
-                DB::transaction(function () use ($lead, $event, &$n) {
+                $date = $lead->submission?->payload['event_date'] ?? null;
+                if (! $date) continue;
+
+                $matches = self::matches($lead)->filter(fn (Event $event) =>
+                    $event->starts_at?->setTimezone($event->timezone ?: 'America/Chicago')->toDateString() === $date
+                );
+                if ($matches->count() !== 1) continue;
+
+                $candidate = $matches->first();
+                $linked = DB::transaction(function () use ($lead, $candidate): bool {
                     $fresh = Lead::whereKey($lead->id)->lockForUpdate()->first();
-                    if (! $fresh || $fresh->booked_event_id !== null || ! in_array($fresh->status, self::OPEN, true)) return;
+                    if (! $fresh || $fresh->booked_event_id !== null || ! in_array($fresh->status, self::OPEN, true)) return false;
+
+                    $event = Event::whereKey($candidate->id)->lockForUpdate()->first();
+                    if (! $event || ! in_array($event->status, self::CONFIRMED, true)
+                        || $event->customer_id !== $candidate->customer_id
+                        || ! $event->starts_at?->equalTo($candidate->starts_at)
+                        || $event->timezone !== $candidate->timezone) return false;
+
                     self::link($fresh, $event, null, 'phone_or_email');
-                    $n++;
+                    return true;
                 }, 3);
+                $n += (int) $linked;
             } catch (\Throwable $e) {
                 Log::warning('lead.auto_link_failed', ['lead_id' => $lead->id]);
             }

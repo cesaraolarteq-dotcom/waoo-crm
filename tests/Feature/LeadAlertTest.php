@@ -72,6 +72,21 @@ class LeadAlertTest extends TestCase
         $this->assertDatabaseCount('outbound_messages', 0);
     }
 
+    public function test_a_recent_website_retry_repairs_a_missing_alert_without_duplicating_the_lead(): void
+    {
+        $key = (string) Str::uuid();
+        config(['waoo.lead_alert_recipients' => []]);
+        $lead = $this->receive([], $key);
+        $this->assertDatabaseCount('outbound_messages', 0);
+
+        config(['waoo.lead_alert_recipients' => ['business@example.invalid']]);
+        $this->assertSame($lead->id, $this->receive([], $key)->id);
+        $this->receive([], $key);
+
+        $this->assertDatabaseCount('leads', 1);
+        $this->assertDatabaseCount('outbound_messages', 1);
+    }
+
     public function test_alerts_older_than_a_day_are_not_sent_after_an_outage(): void
     {
         $this->receive();

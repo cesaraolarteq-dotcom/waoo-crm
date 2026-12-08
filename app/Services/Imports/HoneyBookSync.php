@@ -251,19 +251,30 @@ final class HoneyBookSync
         if (! preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/D', (string) ($r['start_time'] ?? '')) || ! preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/D', (string) ($r['end_time'] ?? ''))) return false;
         $day = $event->starts_at->setTimezone($tz)->toDateString();
         $start = CarbonImmutable::parse($day.' '.$r['start_time'], $tz)->utc(); $end = CarbonImmutable::parse($day.' '.$r['end_time'], $tz)->utc();
-        if ($end->lessThanOrEqualTo($start) || $event->status === 'cancelled' || $event->ends_at->isPast()) return false;
-        if ($event->starts_at->equalTo($start) && $event->ends_at->equalTo($end)) return true; // already applied
-        $f = fn ($t) => CarbonImmutable::instance($t)->setTimezone($tz)->locale('es')->translatedFormat('g:i a');
-        $before = $f($event->starts_at).' – '.$f($event->ends_at);
-        \Illuminate\Support\Facades\DB::transaction(function () use ($event, $start, $end) {
-            $locked = Event::whereKey($event->id)->lockForUpdate()->firstOrFail();
-            $prev = ['starts_at' => $locked->starts_at->toIso8601String(), 'ends_at' => $locked->ends_at->toIso8601String()];
-            $locked->forceFill(['starts_at' => $start, 'ends_at' => $end])->save();
+        if ($end->lessThanOrEqualTo($start)) return false;
+        $format = fn ($time) => CarbonImmutable::instance($time)->setTimezone($tz)->locale('es')->translatedFormat('g:i a');
+        $before = \Illuminate\Support\Facades\DB::transaction(function () use ($event, $start, $end, $format): string|bool {
+            $locked = Event::whereKey($event->id)->lockForUpdate()->first();
+            if (! $locked || $locked->status === 'cancelled' || $locked->ends_at->isPast()) return false;
+            if ($locked->starts_at->equalTo($start) && $locked->ends_at->equalTo($end)) return true;
+            if ($locked->version !== $event->version
+                || ! $locked->starts_at->equalTo($event->starts_at)
+                || ! $locked->ends_at->equalTo($event->ends_at)) return false;
+
+            $prev = ['starts_at' => $locked->starts_at->toIso8601String(), 'ends_at' => $locked->ends_at->toIso8601String(), 'version' => $locked->version];
+            $before = $format($locked->starts_at).' – '.$format($locked->ends_at);
+            $locked->forceFill(['starts_at' => $start, 'ends_at' => $end, 'version' => $locked->version + 1])->save();
             ResourceReservation::where('event_id', $locked->id)->update(['starts_at' => $start, 'ends_at' => $end]);
-            \App\Services\Audit::recordFor(auth()->user(), 'event.honeybook_time_synced', $locked, $prev, ['starts_at' => $start->toIso8601String(), 'ends_at' => $end->toIso8601String()]);
-        });
+            \App\Services\Audit::recordFor(auth()->user(), 'event.honeybook_time_synced', $locked, $prev, [
+                'starts_at' => $start->toIso8601String(), 'ends_at' => $end->toIso8601String(), 'version' => $locked->version,
+            ]);
+
+            return $before;
+        }, 3);
+        if (is_bool($before)) return $before;
+
         $this->counts['time_updated'] = ($this->counts['time_updated'] ?? 0) + 1;
-        $this->done('time_updated', $name, $day, 'Hora actualizada desde HoneyBook: '.$before.' → '.$f($start).' – '.$f($end).'. Revisa el equipo en «Planear el fin de semana».');
+        $this->done('time_updated', $name, $day, 'Hora actualizada desde HoneyBook: '.$before.' → '.$format($start).' – '.$format($end).'. Revisa el equipo en «Planear el fin de semana».');
         return true;
     }
 

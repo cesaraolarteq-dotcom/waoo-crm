@@ -51,7 +51,7 @@ class LeadBookingLinkTest extends TestCase
         $draftOnly = $this->lead('Ana Torres', '281-555-0111', 'ana@example.invalid', '2026-12-19');
         $nobody = $this->lead('Sofía Ramírez', '832-555-0122', 'sofia@example.invalid', '2026-12-13');
         $this->travel(2)->hours();
-        $this->booking('Maria Gonzalez', '3465550199', null, '2026-12-21 21:00:00');
+        $this->booking('Maria Gonzalez', '3465550199', null, '2026-12-21 02:00:00');
         $far = $this->booking('Laura P', null, 'laura@example.invalid', '2027-03-01 21:00:00');
         $near = Event::create(['customer_id' => $far->customer_id, 'title' => 'Fiesta', 'starts_at' => '2026-12-27 21:00:00', 'ends_at' => '2026-12-27 23:00:00']);
         $near->forceFill(['status' => 'capacity_reserved'])->save();
@@ -60,11 +60,26 @@ class LeadBookingLinkTest extends TestCase
 
         $this->assertSame(2, LinkLeadBooking::sweep());
         $this->assertSame(['booked', 2], [$byPhone->fresh()->status, $byPhone->fresh()->version]);
-        $this->assertSame($near->id, $byEmail->fresh()->booked_event_id); // the booking closest to the date the client asked for
+        $this->assertSame($near->id, $byEmail->fresh()->booked_event_id); // the only booking on the requested local date
         $this->assertSame('new', $draftOnly->fresh()->status);
         $this->assertSame('new', $nobody->fresh()->status);
         $this->assertSame(0, LinkLeadBooking::sweep());
         $this->assertDatabaseHas('audit_entries', ['action' => 'lead.booked', 'subject_id' => $byPhone->id]);
+    }
+
+    public function test_different_dates_and_multiple_bookings_on_the_requested_date_require_manual_linking(): void
+    {
+        $otherDate = $this->lead('María González', '346-555-0199', 'maria@example.invalid', '2026-12-20');
+        $ambiguous = $this->lead('Laura Pérez', '713-555-0100', 'laura@example.invalid', '2026-12-27');
+        $this->travel(2)->hours();
+        $this->booking('María González', '346-555-0199', null, '2026-12-21 21:00:00');
+        $this->booking('Laura Pérez', '713-555-0100', null, '2026-12-27 19:00:00');
+        $this->booking('Laura Pérez', null, 'laura@example.invalid', '2026-12-27 22:00:00');
+
+        $this->assertSame(0, LinkLeadBooking::sweep());
+        $this->assertNull($otherDate->fresh()->booked_event_id);
+        $this->assertNull($ambiguous->fresh()->booked_event_id);
+        $this->assertCount(3, LinkLeadBooking::choices($ambiguous->fresh()));
     }
 
     public function test_a_booking_made_before_the_lead_or_a_lead_marked_lost_is_not_linked_automatically(): void

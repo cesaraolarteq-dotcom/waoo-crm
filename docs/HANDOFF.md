@@ -1,3 +1,6 @@
+## 2026-12-08 · Codex · Revisión de los cambios de prospectos del #252
+Vínculo automático por contacto y fecha sin coincidencias ambiguas, recuperación de avisos en reintentos web, control de versión al sincronizar horarios y corrección de dependencias. [Detalles y revisión](CLAUDE-REVIEW-QUEUE.md#entries).
+
 ## 2026-12-03 · Claude · claude/team-plan-fixes-1201 · Sincronización HoneyBook: hora, pagos y falsas alarmas
 - Cause (Laitkep 4:00→3:30 held since 12-01): HoneyBook sends no characters; the guess («Anna») was compared with the imported set, so the time waited for review. CRM team/costume changes and synced times also blocked money («capacity»/«operations»).
 - `HoneyBookSync`: guessed characters compared guess-to-guess; all named characters guessed; services compared ignoring `+ ; ,`; the time is applied even if another field waits for review and follows HoneyBook back.
