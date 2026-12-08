@@ -20,3 +20,6 @@ Schedule::command('waoo:anniversary-send')->dailyAt('10:30')->timezone('America/
 
 // Owner 2026-11-26: unfinished website requests are deleted after 60 days (privacy policy).
 \Illuminate\Support\Facades\Schedule::call(fn () => \App\Services\Leads\ReceiveLeadDraft::prune())->dailyAt('03:15')->timezone('America/Chicago')->name('lead-drafts-prune')->withoutOverlapping();
+
+// Owner 2026-12-08: send «Nueva cotización» alerts within a minute of a website request.
+\Illuminate\Support\Facades\Schedule::call(fn () => \App\Services\Leads\LeadAlert::sweep())->everyMinute()->name('lead-alerts')->withoutOverlapping()->when(fn () => config('waoo.sandbox_mail') === true);

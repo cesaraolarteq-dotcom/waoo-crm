@@ -44,7 +44,7 @@ final class ReceiveWebsiteLead
         $hash = hash('sha256', $body);
         if ($existing = LeadSubmission::where('request_key', $key)->first()) return $this->retry($existing, $hash);
         try {
-            return DB::transaction(function () use ($data, $hash, $key) {
+            $lead = DB::transaction(function () use ($data, $hash, $key) {
                 $submission = LeadSubmission::create(['request_key' => $key, 'payload_sha256' => $hash, 'payload' => $data,
                     'submitted_at' => CarbonImmutable::parse($data['submitted_at'])->utc(), 'received_at' => now()]);
                 $lead = Lead::create(['lead_submission_id' => $submission->id, 'status' => 'new', 'version' => 1]);
@@ -61,6 +61,8 @@ final class ReceiveWebsiteLead
             \Illuminate\Support\Facades\Log::error('lead.persistence_unavailable');
             abort(503, 'Lead persistence unavailable.');
         }
+        LeadAlert::plan($lead); // owner 2026-12-08: «Nueva cotización» email to César (never throws)
+        return $lead;
     }
     /** The signed website door (shared with the unfinished-request intake, owner 2026-11-26). */
     public static function authenticate(string $body, string $timestamp, string $key, string $signature): void

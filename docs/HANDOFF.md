@@ -4,6 +4,13 @@
 - `HoneyBookResyncReview`/`ResyncHoneyBookMoney`: the automatic sync alone accepts operational drift of a confirmed party (recorded in the revision as `operations_drift`); manual review and cutover still block. **Codex: review (money).**
 - Verified: HoneyBookMoneyResyncTest 19 (3 skipped locally), HoneyBookSync, ResyncScreen, CutoverScreens.
 
+
+## 2026-12-08 — Claude — claude/team-plan-fixes-1201 — «Nueva cotización» alert from the CRM
+- Why: the website's quote email reaches sales@waooparty.com, but Hostinger's outbound filter (MailChannels) bounces its forward to Gmail as spam (Email Logs, Tubaiy 2026-12-08 08:05), so César misses requests.
+- What: `App\Services\Leads\LeadAlert` plans one owner-only email per website lead (after the lead commits; never throws), through `CampaignOutbox` + Resend, template `owner_new_lead`, idempotent per lead+recipient. Recipients: `WAOO_LEAD_ALERT_TO` or the mail allowlist, always filtered by `MailGuard::allows`. Sent by a per-minute scheduler sweep (`lead-alerts`, only alerts < 24 h old). Internal Spanish text (owner-only, no client wording).
+- Files: app/Services/Leads/LeadAlert.php, app/Services/Leads/ReceiveWebsiteLead.php, config/waoo.php, routes/console.php, tests/Feature/LeadAlertTest.php.
+- Verified: LeadAlertTest 3/3 + mail/lead suites locally (only MariaDB/pcntl concurrency tests skipped locally). CI pending. Codex review welcome (mail path).
+
 ## 2026-12-03 · Claude · claude/team-plan-fixes-1201 · El dueño decide: choques del equipo
 - Every weekend-plan rule (busy, route, skill, costume in use/fit/wearer, missing address, face paint, paid-hold completeness) is a listed warning; the owner authorizes it (`override`, audit `authorized_issues`). Still refused: past/unconfirmed party, stale plan version, non-staff/non-costume ids, tampered hold evidence.
 - `WeekendPlan`: one dialog «¿Seguir adelante o hacer cambios?» with all clashes; authorizing one party keeps unsaved picks of the others; unchanged parties are not re-asked; second pass for swaps; a person who leaves the team stops being its driver; unexpected errors keep the board.
