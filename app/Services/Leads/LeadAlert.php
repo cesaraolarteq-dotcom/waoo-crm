@@ -9,18 +9,16 @@ use Illuminate\Support\Facades\Log;
 /**
  * Owner 2026-12-08: «Nueva cotización» alert to César for every website request. The website's own email reaches
  * sales@waooparty.com but Hostinger blocks its forward to Gmail as spam, so the CRM sends its own alert through the
- * same outbox as every other CRM email (Resend, allowlisted owner addresses only). Internal text: owner-only, Spanish.
+ * same outbox as every other CRM email (Resend, only the inbox in WAOO_LEAD_ALERT_TO). Internal text: owner-only, Spanish.
  */
 final class LeadAlert
 {
     public const TEMPLATE = 'owner_new_lead';
 
-    /** Owner addresses that receive the alert: WAOO_LEAD_ALERT_TO when set, otherwise every allowlisted owner/test address. */
+    /** Owner 2026-12-08: only the inbox set in WAOO_LEAD_ALERT_TO (txwaooparty@gmail.com), never his personal email. Unset = no alert. */
     public static function recipients(): array
     {
-        $set = (array) config('waoo.lead_alert_recipients', []);
-        $list = $set !== [] ? $set : MailGuard::allowlist();
-        return array_values(array_unique(array_filter(array_map(fn ($r) => mb_strtolower(trim((string) $r)), $list),
+        return array_values(array_unique(array_filter(array_map(fn ($r) => mb_strtolower(trim((string) $r)), (array) config('waoo.lead_alert_recipients', [])),
             fn ($r) => filter_var($r, FILTER_VALIDATE_EMAIL) !== false && MailGuard::allows($r, self::TEMPLATE))));
     }
 

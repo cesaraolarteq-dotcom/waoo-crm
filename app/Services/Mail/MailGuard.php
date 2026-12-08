@@ -22,6 +22,8 @@ final class MailGuard
     {
         $r=mb_strtolower(trim($recipient));
         if(in_array($r,self::allowlist(),true))return true;
+        // Owner 2026-12-08: the «Nueva cotización» alert goes only to the business inbox he chose (WAOO_LEAD_ALERT_TO).
+        if($template===\App\Services\Leads\LeadAlert::TEMPLATE)return in_array($r,(array)config('waoo.lead_alert_recipients',[]),true);
         if($template===null||!\App\Support\WaooRuntime::live()||filter_var($r,FILTER_VALIDATE_EMAIL)===false)return false;
         if(in_array($template,self::CLIENT_CAMPAIGNS,true))return config('waoo.anniversary_clients_enabled')===true;
         // Owner 2026-11-26: the six automatic messages reach clients once this switch is on (each text still needs his

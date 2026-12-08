@@ -20,7 +20,7 @@ class LeadAlertTest extends TestCase
     {
         parent::setUp(); $this->travelTo(\Carbon\CarbonImmutable::parse('2026-12-08 10:00:00', 'America/Chicago'));
         config(['waoo.sandbox_lead_intake' => true, 'waoo.lead_shared_secret' => $this->secret, 'waoo.sandbox_mail' => true,
-            'waoo.mail_test_recipients' => ['owner@example.invalid'], 'app.url' => 'https://crm.example.invalid']);
+            'waoo.mail_test_recipients' => ['personal@example.invalid'], 'waoo.lead_alert_recipients' => ['business@example.invalid'], 'app.url' => 'https://crm.example.invalid']);
         $this->transport = new FakeMailTransport(); $this->app->instance(MailTransport::class, $this->transport);
     }
 
@@ -42,7 +42,7 @@ class LeadAlertTest extends TestCase
         $this->receive([], $key); // website retry of the same request: no second alert
         $m = OutboundMessage::sole();
         $this->assertSame(LeadAlert::TEMPLATE, $m->template_key);
-        $this->assertSame('owner@example.invalid', $m->payload['recipient']);
+        $this->assertSame('business@example.invalid', $m->payload['recipient']); // never the personal test address
         $this->assertStringStartsWith('Nueva cotización — María González (12/27)', $m->payload['subject']);
         $this->assertStringContainsString('3:30 PM', $m->payload['text']);
         $this->assertStringContainsString('Anuncio de Google · buscó «grinch party»', $m->payload['text']);
@@ -57,12 +57,13 @@ class LeadAlertTest extends TestCase
         $this->assertSame('new', $lead->fresh()->status);
     }
 
-    public function test_alert_only_reaches_allowlisted_owner_addresses_and_never_blocks_the_lead(): void
+    public function test_no_alert_without_the_business_inbox_and_never_blocks_the_lead(): void
     {
-        config(['waoo.lead_alert_recipients' => ['stranger@example.invalid']]);
+        config(['waoo.lead_alert_recipients' => []]);
         $this->receive();
         $this->assertDatabaseCount('leads', 1);
         $this->assertDatabaseCount('outbound_messages', 0);
+        $this->assertFalse(\App\Services\Mail\MailGuard::allows('business@example.invalid', 'anniversary_main'));
 
         config(['waoo.lead_alert_recipients' => [], 'waoo.sandbox_mail' => false]);
         $this->app->instance(MailTransport::class, new \App\Services\Mail\DisabledMailTransport());

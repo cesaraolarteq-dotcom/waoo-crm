@@ -7,7 +7,7 @@
 
 ## 2026-12-08 — Claude — claude/team-plan-fixes-1201 — «Nueva cotización» alert from the CRM
 - Why: the website's quote email reaches sales@waooparty.com, but Hostinger's outbound filter (MailChannels) bounces its forward to Gmail as spam (Email Logs, Tubaiy 2026-12-08 08:05), so César misses requests.
-- What: `App\Services\Leads\LeadAlert` plans one owner-only email per website lead (after the lead commits; never throws), through `CampaignOutbox` + Resend, template `owner_new_lead`, idempotent per lead+recipient. Recipients: `WAOO_LEAD_ALERT_TO` or the mail allowlist, always filtered by `MailGuard::allows`. Sent by a per-minute scheduler sweep (`lead-alerts`, only alerts < 24 h old). Internal Spanish text (owner-only, no client wording).
+- What: `App\Services\Leads\LeadAlert` plans one owner-only email per website lead (after the lead commits; never throws), through `CampaignOutbox` + Resend, template `owner_new_lead`, idempotent per lead+recipient. Recipients: only `WAOO_LEAD_ALERT_TO` (owner: txwaooparty@gmail.com, not his personal email); MailGuard allows that address for this template only. Sent by a per-minute scheduler sweep (`lead-alerts`, only alerts < 24 h old). Internal Spanish text (owner-only, no client wording).
 - Files: app/Services/Leads/LeadAlert.php, app/Services/Leads/ReceiveWebsiteLead.php, config/waoo.php, routes/console.php, tests/Feature/LeadAlertTest.php.
 - Verified: LeadAlertTest 3/3 + mail/lead suites locally (only MariaDB/pcntl concurrency tests skipped locally). CI pending. Codex review welcome (mail path).
 
